@@ -54,11 +54,16 @@ export function createPostsService(deps = {}) {
   const prisma = deps.prisma ?? defaultPrisma;
   const notificationsService = deps.notificationsService ?? null;
   const relevanceMatchingService = deps.relevanceMatchingService ?? null;
+  const embeddingSyncService = deps.embeddingSyncService ?? null;
   const onRelevantPostNotifications = deps.onRelevantPostNotifications ?? null;
 
   return {
     async createPost(input) {
       let matchResult = null;
+      // Generate embedding outside the DB transaction so external HTTP never holds DB locks
+      const postVector = embeddingSyncService
+        ? await embeddingSyncService.generatePostVector(input)
+        : null;
 
       // Explicitly whitelist fields to prevent mass assignment
       const post = await prisma.$transaction(async (tx) => {
@@ -73,6 +78,10 @@ export function createPostsService(deps = {}) {
           },
           select: POST_SELECT,
         });
+
+        if (embeddingSyncService && postVector) {
+          await embeddingSyncService.savePostVector(created.id, postVector, tx);
+        }
 
         if (relevanceMatchingService) {
           matchResult = await relevanceMatchingService.matchAndNotifyForPost(

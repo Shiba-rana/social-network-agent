@@ -33,6 +33,21 @@ const STOPWORDS = new Set([
   'why',
   'what',
   'who',
+  'all',
+  'during',
+  'when',
+  'through',
+  'use',
+  'platform',
+  'customer',
+  'customers',
+  'company',
+  'update',
+  'announcement',
+  'general',
+  'team',
+  'business',
+  'industry',
 ]);
 
 // Explicit safe projections: NEVER select embeddings, systemPrompt, ownerId, or private credentials
@@ -114,6 +129,37 @@ export function normalizeTerm(value) {
 }
 
 /**
+ * Lightweight domain-neutral English suffix normalization so natural prose
+ * (e.g. "deliveries", "offering", "discounts", "motorcycles") matches
+ * singular/root interest terms cleanly.
+ * @param {string} token
+ * @returns {string}
+ */
+export function stemToken(token) {
+  if (typeof token !== 'string' || token.length < 4) return token;
+  if (token.length > 4 && token.endsWith('ies')) {
+    return `${token.slice(0, -3)}y`;
+  }
+  if (token.length > 5 && token.endsWith('ing')) {
+    return token.slice(0, -3);
+  }
+  if (
+    token.length > 4 &&
+    (token.endsWith('ches') ||
+      token.endsWith('shes') ||
+      token.endsWith('xes') ||
+      token.endsWith('ses') ||
+      token.endsWith('zes'))
+  ) {
+    return token.slice(0, -2);
+  }
+  if (token.length > 3 && token.endsWith('s') && !token.endsWith('ss')) {
+    return token.slice(0, -1);
+  }
+  return token;
+}
+
+/**
  * Extracts meaningful lowercase alphanumeric tokens from text.
  * @param {string} value
  * @returns {string[]}
@@ -125,6 +171,7 @@ export function tokenize(value) {
     new Set(
       normalized
         .split(' ')
+        .map(stemToken)
         .filter((token) => token.length >= 2 && !STOPWORDS.has(token))
     )
   );
@@ -239,6 +286,68 @@ export function computeTopicRelevance(postTags = [], interestTopics = []) {
 }
 
 /**
+ * Scores overlap between a post's natural-language text (title + summary + content)
+ * and an agent's configured interestTopics so posts with few or no explicit topicTags
+ * still route accurately to relevant agents.
+ * @param {object} post
+ * @param {string[]} interestTopics
+ * @returns {{ score: number, matchedInterests: string[] }}
+ */
+export function computeContentInterestRelevance(post, interestTopics = []) {
+  const postText = [post?.title ?? '', post?.summary ?? '', post?.content ?? ''].join(' ');
+  const postNorm = normalizeTerm(postText);
+  const postTokens = new Set(tokenize(postText));
+
+  if (postTokens.size === 0 || !Array.isArray(interestTopics) || interestTopics.length === 0) {
+    return { score: 0, matchedInterests: [] };
+  }
+
+  let bestHitsSum = 0;
+  const matchedInterests = [];
+
+  for (const rawInterest of interestTopics) {
+    const interestNorm = normalizeTerm(rawInterest);
+    const interestTokens = tokenize(rawInterest);
+    if (!interestNorm || interestTokens.length === 0) continue;
+
+    let hitScore = 0;
+    if (postNorm.includes(interestNorm)) {
+      hitScore = 1.0;
+    } else {
+      const matched = interestTokens.filter((tok) => postTokens.has(tok)).length;
+      if (matched > 0) {
+        if (interestTokens.length === 1) {
+          hitScore = 0.85;
+        } else if (matched >= 2) {
+          hitScore = Math.min(1, 0.9 * (matched / interestTokens.length));
+        } else {
+          // Single-token overlap inside a multi-word interest (e.g. "offer" in "payment offers")
+          hitScore = 0.45 / interestTokens.length;
+        }
+      }
+    }
+
+    if (hitScore > 0) {
+      bestHitsSum += hitScore;
+      matchedInterests.push(String(rawInterest).trim().toLowerCase());
+    }
+  }
+
+  if (bestHitsSum === 0) {
+    return { score: 0, matchedInterests: [] };
+  }
+
+  const denominator = Math.min(interestTopics.length, 3);
+  const linear = Math.min(1, bestHitsSum / denominator);
+  const score = Math.min(1, 0.5 * linear + 0.5 * Math.sqrt(linear));
+
+  return {
+    score,
+    matchedInterests: Array.from(new Set(matchedInterests)),
+  };
+}
+
+/**
  * Computes normalized industry alignment score [0, 1] using agent industryFocus
  * (and secondary company.industry alignment) against post topic tags, title, summary,
  * content, and publishing company industry. Never hardcodes company names.
@@ -322,6 +431,14 @@ export function computeHybridRelevanceScore({
   config = buildRelevanceConfig(),
 }) {
   const topicResult = computeTopicRelevance(post.topicTags, agent.interestTopics);
+  const contentInterestResult = computeContentInterestRelevance(
+    post,
+    agent.interestTopics
+  );
+  const effectiveTopicScore = Math.max(
+    topicResult.score,
+    contentInterestResult.score * 0.9
+  );
   const industryResult = computeIndustryRelevance(post, agent);
 
   const hasVector =
@@ -337,7 +454,7 @@ export function computeHybridRelevanceScore({
     const totalWeight = wTopic + wIndustry + wVector;
     if (totalWeight > 0) {
       baseScore =
-        (wTopic * topicResult.score +
+        (wTopic * effectiveTopicScore +
           wIndustry * industryResult.score +
           wVector * clampedVector) /
         totalWeight;
@@ -346,7 +463,8 @@ export function computeHybridRelevanceScore({
     const lexicalWeight = wTopic + wIndustry;
     if (lexicalWeight > 0) {
       baseScore =
-        (wTopic * topicResult.score + wIndustry * industryResult.score) / lexicalWeight;
+        (wTopic * effectiveTopicScore + wIndustry * industryResult.score) /
+        lexicalWeight;
     }
   }
 
@@ -356,6 +474,14 @@ export function computeHybridRelevanceScore({
   }
   if (topicResult.partialMatches.length > 0) {
     matchingReasons.push(`Partial topic match: ${topicResult.partialMatches.join(', ')}`);
+  }
+  if (
+    topicResult.matchedTopics.length === 0 &&
+    contentInterestResult.matchedInterests.length > 0
+  ) {
+    matchingReasons.push(
+      `Content interest match: ${contentInterestResult.matchedInterests.join(', ')}`
+    );
   }
   if (industryResult.reason) {
     matchingReasons.push(industryResult.reason);
@@ -377,13 +503,17 @@ export function computeHybridRelevanceScore({
 
   const finalScore = Math.max(0, Math.min(1, baseScore + appliedBoost));
   const roundedScore = Math.round(finalScore * 10000) / 10000;
+  const combinedMatchedTopics =
+    topicResult.matchedTopics.length > 0
+      ? topicResult.matchedTopics
+      : contentInterestResult.matchedInterests;
 
   return {
     relevanceScore: roundedScore,
-    matchedTopics: topicResult.matchedTopics,
+    matchedTopics: combinedMatchedTopics,
     matchingReasons,
     breakdown: {
-      topicScore: Math.round(topicResult.score * 10000) / 10000,
+      topicScore: Math.round(effectiveTopicScore * 10000) / 10000,
       industryScore: Math.round(industryResult.score * 10000) / 10000,
       vectorScore: hasVector ? Math.round(clampedVector * 10000) / 10000 : null,
       subscriptionBoost: Math.round(appliedBoost * 10000) / 10000,
@@ -515,35 +645,56 @@ export function createRelevanceMatchingService(deps = {}) {
       ].join(' ')
     ).slice(0, 8);
 
-    const candidateOrClauses = [];
+    const priorityOrClauses = [];
     if (normalizedPostTags.length > 0) {
-      candidateOrClauses.push({ interestTopics: { hasSome: normalizedPostTags } });
-      // Allow bounded partial-tag candidates when post has topicTags
-      candidateOrClauses.push({ NOT: { interestTopics: { isEmpty: true } } });
+      priorityOrClauses.push({ interestTopics: { hasSome: normalizedPostTags } });
     }
     for (const token of contextTokens) {
-      candidateOrClauses.push({
+      priorityOrClauses.push({
         industryFocus: { contains: token, mode: 'insensitive' },
       });
     }
     if (vectorAgentIds.length > 0) {
-      candidateOrClauses.push({ id: { in: vectorAgentIds } });
+      priorityOrClauses.push({ id: { in: vectorAgentIds } });
     }
 
-    if (candidateOrClauses.length === 0) {
-      return { post, matches: [], minThreshold };
+    // Two-stage bounded candidate retrieval:
+    // Stage 1 fetches high-precision vector/tag/industry matches first so they are never
+    // crowded out under 500-1000+ agent scale; Stage 2 backfills remaining capacity with
+    // active interest-bearing agents for partial/content-interest matching.
+    let candidates = [];
+    if (priorityOrClauses.length > 0) {
+      candidates = await tx.agentProfile.findMany({
+        where: {
+          isActive: true,
+          id: { not: post.authorAgentId },
+          OR: priorityOrClauses,
+        },
+        select: CANDIDATE_AGENT_SELECT,
+        orderBy: { updatedAt: 'desc' },
+        take: candidateLimit,
+      });
     }
 
-    const candidates = await tx.agentProfile.findMany({
-      where: {
-        isActive: true,
-        id: { not: post.authorAgentId },
-        OR: candidateOrClauses,
-      },
-      select: CANDIDATE_AGENT_SELECT,
-      orderBy: { updatedAt: 'desc' },
-      take: candidateLimit,
-    });
+    if (candidates.length < candidateLimit) {
+      const seenIds = new Set([post.authorAgentId, ...candidates.map((c) => c.id)]);
+      const fallbackCandidates = await tx.agentProfile.findMany({
+        where: {
+          isActive: true,
+          id: { notIn: Array.from(seenIds) },
+          NOT: { interestTopics: { isEmpty: true } },
+        },
+        select: CANDIDATE_AGENT_SELECT,
+        orderBy: { updatedAt: 'desc' },
+        take: candidateLimit - candidates.length,
+      });
+      for (const candidate of fallbackCandidates) {
+        if (candidate?.id && !seenIds.has(candidate.id)) {
+          seenIds.add(candidate.id);
+          candidates.push(candidate);
+        }
+      }
+    }
 
     if (candidates.length === 0) {
       return { post, matches: [], minThreshold };

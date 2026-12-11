@@ -2,6 +2,7 @@ export * from './contracts/types.js';
 export * from './contracts/dependencies.js';
 export * from './contracts/schemas.js';
 export * from './config/env.js';
+export * from './config/embeddings.js';
 export * from './config/gemini.js';
 export * from './config/logger.js';
 export * from './guardrails/errors.js';

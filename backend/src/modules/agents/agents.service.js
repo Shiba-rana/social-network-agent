@@ -89,6 +89,7 @@ const AGENT_DETAIL_SELECT = {
  */
 export function createAgentsService(deps = {}) {
   const prisma = deps.prisma ?? defaultPrisma;
+  const embeddingSyncService = deps.embeddingSyncService ?? null;
 
   return {
     async createAgent(input) {
@@ -118,6 +119,10 @@ export function createAgentsService(deps = {}) {
             select: AGENT_DETAIL_SELECT,
           });
         });
+
+        if (embeddingSyncService) {
+          await embeddingSyncService.syncAgentEmbedding(agent);
+        }
 
         return agent;
       } catch (err) {
@@ -215,11 +220,17 @@ export function createAgentsService(deps = {}) {
       if (input.autonomyMode !== undefined) updateData.autonomyMode = input.autonomyMode;
 
       try {
-        return await prisma.agentProfile.update({
+        const updated = await prisma.agentProfile.update({
           where: { id: agentId },
           data: updateData,
           select: AGENT_DETAIL_SELECT,
         });
+
+        if (embeddingSyncService) {
+          await embeddingSyncService.syncAgentEmbedding(updated);
+        }
+
+        return updated;
       } catch (err) {
         if (err?.code === 'P2025') {
           throw new NotFoundError('Agent profile not found');

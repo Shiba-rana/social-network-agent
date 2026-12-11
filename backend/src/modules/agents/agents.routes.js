@@ -22,7 +22,10 @@ import { createAgentsService } from './agents.service.js';
  */
 export function createAgentsRouter(options = {}) {
   const router = Router();
-  const agentsService = createAgentsService({ prisma: options.prisma });
+  const agentsService = createAgentsService({
+    prisma: options.prisma,
+    embeddingSyncService: options.embeddingSyncService,
+  });
   const controller = createAgentsController({ agentsService });
 
   const authenticate = createAuthMiddleware({

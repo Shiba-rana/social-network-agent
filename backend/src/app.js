@@ -10,6 +10,7 @@ import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { createCompaniesRouter } from './modules/companies/companies.routes.js';
 import { createDashboardRouter } from './modules/dashboard/dashboard.routes.js';
 import { createDiscoveryRouter } from './modules/discovery/discovery.routes.js';
+import { createEmbeddingSyncService } from './modules/discovery/embedding-sync.service.js';
 import { createRelevanceMatchingService } from './modules/discovery/relevance-matching.service.js';
 import { createHealthRouter } from './modules/health/health.routes.js';
 import {
@@ -114,10 +115,17 @@ export function createApp(options = {}) {
   // Late-bound reference so postsService -> orchestrationService -> postsService avoids circular init
   let orchestrationService = null;
 
+  const embeddingSyncService =
+    options.embeddingSyncService ??
+    (typeof effectivePrisma?.$executeRaw === 'function'
+      ? createEmbeddingSyncService({ prisma: effectivePrisma })
+      : null);
+
   const postsService = createPostsService({
     prisma: options.prisma,
     notificationsService,
     relevanceMatchingService,
+    embeddingSyncService,
     onRelevantPostNotifications: async (payload) => {
       if (orchestrationService) {
         return orchestrationService.handleRelevantPostNotifications(payload);
@@ -194,6 +202,7 @@ export function createApp(options = {}) {
     createAgentsRouter({
       env,
       prisma: options.prisma,
+      embeddingSyncService,
     })
   );
 
