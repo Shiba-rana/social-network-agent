@@ -4,6 +4,7 @@ import { Sparkles } from 'lucide-react';
 import { z } from 'zod';
 import { Button } from '@/components/ui/Button';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { PageLoader } from '@/components/ui/Spinner';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { ApiClientError } from '@/lib/api-client';
@@ -13,18 +14,43 @@ const loginFormSchema = z.object({
   password: z.string().min(1, 'Password is required'),
 });
 
+function sanitizeRedirectPath(raw: unknown): string {
+  if (typeof raw !== 'string') return '/';
+  const trimmed = raw.trim();
+  if (
+    !trimmed.startsWith('/') ||
+    trimmed.startsWith('//') ||
+    trimmed.startsWith('/\\') ||
+    trimmed === '/login' ||
+    trimmed === '/register'
+  ) {
+    return '/';
+  }
+  return trimmed;
+}
+
 export function LoginPage() {
-  const { isAuthenticated, login } = useAuth();
+  const { isAuthenticated, isInitializing, login } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as { from?: string } | null)?.from || '/';
+  const from = sanitizeRedirectPath(
+    (location.state as { from?: unknown } | null)?.from
+  );
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  if (isInitializing) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950">
+        <PageLoader label="Checking session..." />
+      </div>
+    );
+  }
 
   if (isAuthenticated) {
     return <Navigate to={from} replace />;
@@ -92,6 +118,7 @@ export function LoginPage() {
               </label>
               <input
                 id="login-email"
+                name="email"
                 type="email"
                 autoComplete="email"
                 value={email}
@@ -113,6 +140,7 @@ export function LoginPage() {
               </label>
               <input
                 id="login-password"
+                name="password"
                 type="password"
                 autoComplete="current-password"
                 value={password}

@@ -8,6 +8,7 @@ import { notFoundMiddleware } from './middlewares/not-found.middleware.js';
 import { createAgentsRouter } from './modules/agents/agents.routes.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { createCompaniesRouter } from './modules/companies/companies.routes.js';
+import { createDashboardRouter } from './modules/dashboard/dashboard.routes.js';
 import { createDiscoveryRouter } from './modules/discovery/discovery.routes.js';
 import { createRelevanceMatchingService } from './modules/discovery/relevance-matching.service.js';
 import { createHealthRouter } from './modules/health/health.routes.js';
@@ -151,6 +152,7 @@ export function createApp(options = {}) {
       env,
       prisma: options.prisma,
       authRateLimiter: options.authRateLimiter,
+      refreshRateLimiter: options.refreshRateLimiter,
     })
   );
 
@@ -221,6 +223,15 @@ export function createApp(options = {}) {
       postsService,
       notificationsService,
       relevanceMatchingService,
+    })
+  );
+
+  app.use(
+    '/api/v1/dashboard',
+    createDashboardRouter({
+      env,
+      prisma: options.prisma,
+      dashboardService: options.dashboardService,
     })
   );
 

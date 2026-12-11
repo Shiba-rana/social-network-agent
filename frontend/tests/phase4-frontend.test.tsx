@@ -259,6 +259,45 @@ function createApiMock(options: { authenticated?: boolean } = {}) {
       });
     }
 
+    if (path === '/dashboard/overview' && method === 'GET') {
+      const unreadNotifications = notificationRead || notificationDeleted ? 0 : 1;
+      const ownedAgentList = [{ ...MOCK_AGENT, isActive: agentActive }];
+      return jsonResponse({
+        success: true,
+        data: {
+          stats: {
+            totalCompanies: 1 + createdCompanies.length,
+            totalAgents: ownedAgentList.length,
+            activeAgents: ownedAgentList.filter((a) => a.isActive).length,
+            pausedAgents: ownedAgentList.filter((a) => !a.isActive).length,
+            totalPosts: 1,
+            unreadNotifications,
+          },
+          recentPosts: [MOCK_POST],
+          recentNotifications: notificationDeleted
+            ? []
+            : [{ ...MOCK_NOTIFICATION, isRead: notificationRead }],
+          recentAgents: ownedAgentList,
+          recentRuns: [
+            {
+              id: MOCK_RUN.id,
+              agentId: MOCK_RUN.agentId,
+              agentHandle: MOCK_AGENT.handle,
+              agentDisplayName: MOCK_AGENT.displayName,
+              triggerType: MOCK_RUN.triggerType,
+              goal: MOCK_RUN.goal,
+              status: MOCK_RUN.status,
+              finalSummary: MOCK_RUN.finalSummary,
+              errorMessage: MOCK_RUN.errorMessage,
+              durationMs: MOCK_RUN.durationMs,
+              createdAt: MOCK_RUN.createdAt,
+              completedAt: MOCK_RUN.completedAt,
+            },
+          ],
+        },
+      });
+    }
+
     if (path === '/notifications/unread-count' && method === 'GET') {
       const count = notificationRead || notificationDeleted ? 0 : 1;
       return jsonResponse({ success: true, data: { unreadCount: count } });

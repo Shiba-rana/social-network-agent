@@ -163,6 +163,10 @@ export async function apiRequest<T>(
     const nextToken = await refreshAccessToken();
     if (nextToken) {
       response = await execute(nextToken);
+      if (response.status === 401) {
+        setAccessToken(null);
+        onUnauthorizedCallback?.();
+      }
     } else {
       onUnauthorizedCallback?.();
     }

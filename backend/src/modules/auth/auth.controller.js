@@ -5,6 +5,7 @@ import {
   REFRESH_COOKIE_NAME,
   setRefreshCookie,
 } from '../../utils/cookies.js';
+import { UnauthorizedError } from '../../utils/errors.js';
 import { sendSuccess } from '../../utils/response.js';
 
 function extractRequestMeta(req) {
@@ -84,7 +85,10 @@ export function createAuthController({ authService, env }) {
           expiresIn: result.expiresIn,
         });
       } catch (err) {
-        clearRefreshCookie(res, currentEnv);
+        // Only clear the refresh cookie on explicit 401 auth rejection, not transient 5xx DB errors
+        if (err instanceof UnauthorizedError) {
+          clearRefreshCookie(res, currentEnv);
+        }
         throw err;
       }
     },

@@ -242,7 +242,7 @@ export function createAuthService(deps = {}) {
         },
       });
 
-      if (!stored || stored.userId !== payload.sub) {
+      if (!stored || !stored.user || stored.userId !== payload.sub) {
         throw new UnauthorizedError(GENERIC_REFRESH_ERROR);
       }
 
@@ -274,7 +274,23 @@ export function createAuthService(deps = {}) {
       );
       const nextAccess = signAccessToken(stored.user, env);
 
-      await prisma.$transaction(async (tx) => {
+      const rotationOutcome = await prisma.$transaction(async (tx) => {
+        // Atomically claim & revoke the unrevoked token first so concurrent
+        // refresh requests with the same token cannot double-rotate.
+        const claimed = await tx.refreshToken.updateMany({
+          where: {
+            tokenHash: stored.tokenHash,
+            revokedAt: null,
+          },
+          data: {
+            revokedAt: new Date(),
+          },
+        });
+
+        if (claimed.count === 0) {
+          return { reused: true };
+        }
+
         const replacement = await tx.refreshToken.create({
           data: {
             userId: stored.userId,
@@ -289,11 +305,25 @@ export function createAuthService(deps = {}) {
         await tx.refreshToken.update({
           where: { id: stored.id },
           data: {
-            revokedAt: new Date(),
             replacedById: replacement.id,
           },
         });
+
+        return { reused: false };
       });
+
+      if (rotationOutcome.reused) {
+        await prisma.refreshToken.updateMany({
+          where: {
+            familyId: stored.familyId,
+            revokedAt: null,
+          },
+          data: {
+            revokedAt: new Date(),
+          },
+        });
+        throw new UnauthorizedError(GENERIC_REFRESH_ERROR);
+      }
 
       return {
         user: toSafeUser(stored.user),

@@ -33,6 +33,7 @@ interface AuthContextValue {
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   refreshUnreadCount: () => Promise<void>;
+  syncUnreadCount: (count: number) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -48,6 +49,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUnreadCount(count);
     } catch {
       // Non-fatal badge update failure
+    }
+  }, []);
+
+  const syncUnreadCount = useCallback((count: number) => {
+    if (Number.isFinite(count) && count >= 0) {
+      setUnreadCount(count);
     }
   }, []);
 
@@ -97,7 +104,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (payload: LoginPayload) => {
       const result = await authApi.login(payload);
       setAccessToken(result.accessToken);
-      await refreshProfile();
+      try {
+        await refreshProfile();
+      } catch (err) {
+        setAccessToken(null);
+        setUser(null);
+        throw err;
+      }
     },
     [refreshProfile]
   );
@@ -106,7 +119,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (payload: RegisterPayload) => {
       const result = await authApi.register(payload);
       setAccessToken(result.accessToken);
-      await refreshProfile();
+      try {
+        await refreshProfile();
+      } catch (err) {
+        setAccessToken(null);
+        setUser(null);
+        throw err;
+      }
     },
     [refreshProfile]
   );
@@ -146,6 +165,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       logout,
       refreshProfile,
       refreshUnreadCount,
+      syncUnreadCount,
     }),
     [
       user,
@@ -158,6 +178,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       logout,
       refreshProfile,
       refreshUnreadCount,
+      syncUnreadCount,
     ]
   );
 

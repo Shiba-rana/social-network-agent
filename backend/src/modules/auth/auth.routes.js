@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import { createAuthMiddleware } from '../../middlewares/auth.middleware.js';
-import { createAuthRateLimiter } from '../../middlewares/rate-limit.middleware.js';
+import {
+  createAuthRateLimiter,
+  createRefreshRateLimiter,
+} from '../../middlewares/rate-limit.middleware.js';
 import { validate } from '../../middlewares/validate.middleware.js';
 import { createAuthController } from './auth.controller.js';
 import {
@@ -11,9 +14,15 @@ import {
 } from './auth.schema.js';
 import { createAuthService } from './auth.service.js';
 
+function noStoreAuthHeaders(_req, res, next) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Pragma', 'no-cache');
+  next();
+}
+
 /**
  * Creates the /api/v1/auth router.
- * @param {{ env?: any, prisma?: any, authRateLimiter?: any }} [options]
+ * @param {{ env?: any, prisma?: any, authRateLimiter?: any, refreshRateLimiter?: any }} [options]
  */
 export function createAuthRouter(options = {}) {
   const router = Router();
@@ -31,6 +40,10 @@ export function createAuthRouter(options = {}) {
     prisma: options.prisma,
   });
   const authRateLimiter = options.authRateLimiter ?? createAuthRateLimiter();
+  const refreshRateLimiter =
+    options.refreshRateLimiter ?? createRefreshRateLimiter();
+
+  router.use(noStoreAuthHeaders);
 
   router.post(
     '/register',
@@ -46,7 +59,12 @@ export function createAuthRouter(options = {}) {
     controller.login
   );
 
-  router.post('/refresh', validate({ body: refreshSchema }), controller.refresh);
+  router.post(
+    '/refresh',
+    refreshRateLimiter,
+    validate({ body: refreshSchema }),
+    controller.refresh
+  );
 
   router.post('/logout', validate({ body: logoutSchema }), controller.logout);
 

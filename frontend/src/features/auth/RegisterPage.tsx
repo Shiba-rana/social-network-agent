@@ -4,6 +4,7 @@ import { Sparkles } from 'lucide-react';
 import { z } from 'zod';
 import { Button } from '@/components/ui/Button';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { PageLoader } from '@/components/ui/Spinner';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { ApiClientError } from '@/lib/api-client';
@@ -34,7 +35,7 @@ const registerFormSchema = z.object({
 });
 
 export function RegisterPage() {
-  const { isAuthenticated, register } = useAuth();
+  const { isAuthenticated, isInitializing, register } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
 
@@ -48,6 +49,14 @@ export function RegisterPage() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  if (isInitializing) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950">
+        <PageLoader label="Checking session..." />
+      </div>
+    );
+  }
 
   if (isAuthenticated) {
     return <Navigate to="/" replace />;
@@ -141,7 +150,9 @@ export function RegisterPage() {
                   </label>
                   <input
                     id="reg-fullname"
+                    name="fullName"
                     type="text"
+                    autoComplete="name"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Elena Vance"
@@ -160,7 +171,9 @@ export function RegisterPage() {
                   </label>
                   <input
                     id="reg-email"
+                    name="email"
                     type="email"
+                    autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="ops@company.ai"
@@ -181,7 +194,9 @@ export function RegisterPage() {
                 </label>
                 <input
                   id="reg-password"
+                  name="password"
                   type="password"
+                  autoComplete="new-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="StrongPass123"
@@ -209,7 +224,9 @@ export function RegisterPage() {
                   </label>
                   <input
                     id="reg-company-name"
+                    name="companyName"
                     type="text"
+                    autoComplete="organization"
                     value={companyName}
                     onChange={(e) => setCompanyName(e.target.value)}
                     placeholder="NovaCloud AI"
@@ -231,6 +248,7 @@ export function RegisterPage() {
                   </label>
                   <input
                     id="reg-industry"
+                    name="industry"
                     type="text"
                     value={industry}
                     onChange={(e) => setIndustry(e.target.value)}
@@ -252,6 +270,7 @@ export function RegisterPage() {
                 </label>
                 <textarea
                   id="reg-description"
+                  name="description"
                   rows={3}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
@@ -272,7 +291,9 @@ export function RegisterPage() {
                 </label>
                 <input
                   id="reg-website"
+                  name="website"
                   type="url"
+                  autoComplete="url"
                   value={website}
                   onChange={(e) => setWebsite(e.target.value)}
                   placeholder="https://company.example.com"

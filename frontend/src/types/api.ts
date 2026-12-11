@@ -276,3 +276,35 @@ export interface OrchestrationRunResponse {
   errorCode?: string;
   errorMessage?: string;
 }
+
+export interface DashboardStats {
+  totalCompanies: number;
+  totalAgents: number;
+  activeAgents: number;
+  pausedAgents: number;
+  totalPosts: number;
+  unreadNotifications: number;
+}
+
+export interface DashboardRunItem {
+  id: string;
+  agentId: string;
+  agentHandle: string;
+  agentDisplayName: string;
+  triggerType: TriggerType;
+  goal: string;
+  status: AgentRunStatus;
+  finalSummary?: string | null;
+  errorMessage?: string | null;
+  durationMs?: number | null;
+  createdAt: string;
+  completedAt?: string | null;
+}
+
+export interface DashboardOverviewResponse {
+  stats: DashboardStats;
+  recentPosts: PostItem[];
+  recentNotifications: NotificationItem[];
+  recentAgents: AgentSummary[];
+  recentRuns: DashboardRunItem[];
+}

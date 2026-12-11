@@ -13,6 +13,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 
@@ -199,7 +200,13 @@ export function AppShell() {
         </header>
 
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          <Outlet />
+          <ErrorBoundary
+            key={location.pathname}
+            fallbackTitle="Unable to render workspace section"
+            fallbackDescription="An unexpected rendering error occurred. Click Try again to recover."
+          >
+            <Outlet />
+          </ErrorBoundary>
         </main>
       </div>
     </div>

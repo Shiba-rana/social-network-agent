@@ -10,9 +10,13 @@ import {
   requireCompanyOwner,
 } from '../src/middlewares/auth.middleware.js';
 import { errorMiddleware } from '../src/middlewares/error.middleware.js';
-import { createAuthRateLimiter } from '../src/middlewares/rate-limit.middleware.js';
+import {
+  createAuthRateLimiter,
+  createRefreshRateLimiter,
+} from '../src/middlewares/rate-limit.middleware.js';
 import { getRefreshCookieOptions, REFRESH_COOKIE_NAME } from '../src/utils/cookies.js';
 import { hashToken } from '../src/utils/jwt.js';
+import { verifyPassword } from '../src/utils/password.js';
 
 const testEnv = parseEnv({
   NODE_ENV: 'test',
@@ -486,5 +490,178 @@ describe('Phase 2.3 — JWT Authentication System', () => {
 
     const devOpts = getRefreshCookieOptions({ NODE_ENV: 'development' }, 3600_000);
     expect(devOpts.secure).toBe(false);
+  });
+
+  it('rejects identical JWT_SECRET and JWT_REFRESH_SECRET and invalid duration formats in parseEnv', () => {
+    expect(() =>
+      parseEnv({
+        NODE_ENV: 'test',
+        PORT: '4000',
+        CORS_ORIGIN: 'http://localhost:5173',
+        DATABASE_URL: 'postgresql://postgres:secretpass@localhost:5432/test_db',
+        JWT_SECRET: 's'.repeat(32),
+        JWT_REFRESH_SECRET: 's'.repeat(32),
+        GOOGLE_GENERATIVE_AI_API_KEY: '',
+      })
+    ).toThrow(/JWT_REFRESH_SECRET must be different from JWT_SECRET/);
+
+    expect(() =>
+      parseEnv({
+        NODE_ENV: 'test',
+        PORT: '4000',
+        CORS_ORIGIN: 'http://localhost:5173',
+        DATABASE_URL: 'postgresql://postgres:secretpass@localhost:5432/test_db',
+        JWT_SECRET: 'a'.repeat(32),
+        JWT_REFRESH_SECRET: 'b'.repeat(32),
+        JWT_EXPIRES_IN: 'forever',
+        GOOGLE_GENERATIVE_AI_API_KEY: '',
+      })
+    ).toThrow(/JWT_EXPIRES_IN must match format/);
+  });
+
+  it('sets Cache-Control: no-store and Pragma: no-cache headers on all auth responses', async () => {
+    const reg = await request(app)
+      .post('/api/v1/auth/register')
+      .send(VALID_REGISTER_PAYLOAD);
+
+    expect(reg.headers['cache-control']).toBe('no-store');
+    expect(reg.headers.pragma).toBe('no-cache');
+
+    const me = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${reg.body.data.accessToken}`);
+    expect(me.status).toBe(200);
+    expect(me.headers['cache-control']).toBe('no-store');
+    expect(me.headers.pragma).toBe('no-cache');
+  });
+
+  it('rate-limits excessive /auth/refresh attempts with 429 RATE_LIMIT_EXCEEDED', async () => {
+    const strictRefreshApp = createApp({
+      env: testEnv,
+      prisma: mockPrisma,
+      refreshRateLimiter: createRefreshRateLimiter({ windowMs: 60_000, max: 2 }),
+      checkDb: async () => ({ status: 'connected', latencyMs: 1, pgvectorEnabled: true }),
+    });
+
+    const r1 = await request(strictRefreshApp).post('/api/v1/auth/refresh').send({});
+    const r2 = await request(strictRefreshApp).post('/api/v1/auth/refresh').send({});
+    const r3 = await request(strictRefreshApp).post('/api/v1/auth/refresh').send({});
+
+    expect(r1.status).toBe(401);
+    expect(r2.status).toBe(401);
+    expect(r3.status).toBe(429);
+    expect(r3.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
+  });
+
+  it('prevents concurrent refresh double-rotation and revokes token family on race', async () => {
+    const reg = await request(app)
+      .post('/api/v1/auth/register')
+      .send(VALID_REGISTER_PAYLOAD);
+    const cookieHeader = reg.headers['set-cookie'][0];
+
+    // Simulate two concurrent refresh requests with the identical token
+    const [res1, res2] = await Promise.all([
+      request(app).post('/api/v1/auth/refresh').set('Cookie', cookieHeader),
+      request(app).post('/api/v1/auth/refresh').set('Cookie', cookieHeader),
+    ]);
+
+    const statuses = [res1.status, res2.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([200, 401]);
+
+    // The newly issued token from the winning request must now also be revoked by reuse detection
+    const winner = res1.status === 200 ? res1 : res2;
+    const rotatedCookie = winner.headers['set-cookie'][0];
+    const followUp = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', rotatedCookie);
+    expect(followUp.status).toBe(401);
+  });
+
+  it('handles expired refresh tokens, deleted-user refresh tokens, and preserves cookie on transient 500 errors', async () => {
+    const reg = await request(app)
+      .post('/api/v1/auth/register')
+      .send(VALID_REGISTER_PAYLOAD);
+    const cookieHeader = reg.headers['set-cookie'][0];
+
+    // 1. Transient DB 500 during refresh must NOT clear the client's refresh cookie
+    const origFindUnique = mockPrisma.refreshToken.findUnique;
+    mockPrisma.refreshToken.findUnique = async () => {
+      throw new Error('Temporary PostgreSQL connection timeout');
+    };
+    const dbErrRes = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', cookieHeader);
+    expect(dbErrRes.status).toBe(500);
+    expect(dbErrRes.headers['set-cookie']).toBeUndefined();
+    mockPrisma.refreshToken.findUnique = origFindUnique;
+
+    // 2. Expired DB record rejects with 401 and clears the refresh cookie
+    mockPrisma._store.refreshTokens[0].expiresAt = new Date(Date.now() - 60_000);
+    const expiredRes = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', cookieHeader);
+    expect(expiredRes.status).toBe(401);
+    expect(expiredRes.headers['set-cookie'][0]).toContain(`${REFRESH_COOKIE_NAME}=;`);
+
+    // 3. Deleted user associated with a valid refresh token returns 401 (never 500)
+    const reg2 = await request(app)
+      .post('/api/v1/auth/register')
+      .send({
+        ...VALID_REGISTER_PAYLOAD,
+        email: 'ephemeral@novacloud.ai',
+        company: {
+          ...VALID_REGISTER_PAYLOAD.company,
+          name: 'Ephemeral Co',
+        },
+      });
+    const cookie2 = reg2.headers['set-cookie'][0];
+    const user2Idx = mockPrisma._store.users.findIndex(
+      (u) => u.email === 'ephemeral@novacloud.ai'
+    );
+    mockPrisma._store.users.splice(user2Idx, 1);
+
+    const deletedUserRes = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', cookie2);
+    expect(deletedUserRes.status).toBe(401);
+  });
+
+  it('safely handles malformed or non-string inputs in verifyPassword and enforces per-user /auth/me isolation', async () => {
+    expect(await verifyPassword('Password123', null)).toBe(false);
+    expect(await verifyPassword(null, 'abcd:1234')).toBe(false);
+    expect(await verifyPassword('Password123', 'abcd:not-hex!')).toBe(false);
+    expect(await verifyPassword('Password123', 'abcd:123')).toBe(false);
+
+    const userA = await request(app)
+      .post('/api/v1/auth/register')
+      .send(VALID_REGISTER_PAYLOAD);
+    const userB = await request(app)
+      .post('/api/v1/auth/register')
+      .send({
+        ...VALID_REGISTER_PAYLOAD,
+        email: 'isolated@finpulse.io',
+        fullName: 'Bob Isolated',
+        company: {
+          name: 'FinPulse Isolated',
+          industry: 'Fintech',
+          description: 'Independent fintech analytics organization.',
+        },
+      });
+
+    const meA = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${userA.body.data.accessToken}`);
+    const meB = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${userB.body.data.accessToken}`);
+
+    expect(meA.status).toBe(200);
+    expect(meB.status).toBe(200);
+    expect(meA.body.data.user.email).toBe('founder@novacloud.ai');
+    expect(meA.body.data.user.companies.map((c) => c.name)).toEqual(['NovaCloud AI']);
+    expect(meB.body.data.user.email).toBe('isolated@finpulse.io');
+    expect(meB.body.data.user.companies.map((c) => c.name)).toEqual([
+      'FinPulse Isolated',
+    ]);
   });
 });

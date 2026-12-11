@@ -28,8 +28,16 @@ export const envSchema = z
     JWT_REFRESH_SECRET: z
       .string()
       .min(32, 'JWT_REFRESH_SECRET must be at least 32 characters'),
-    JWT_EXPIRES_IN: z.string().min(1).default('15m'),
-    JWT_REFRESH_EXPIRES_IN: z.string().min(1).default('7d'),
+    JWT_EXPIRES_IN: z
+      .string()
+      .trim()
+      .regex(/^\d+[smhd]$/, 'JWT_EXPIRES_IN must match format like 15m, 1h, or 7d')
+      .default('15m'),
+    JWT_REFRESH_EXPIRES_IN: z
+      .string()
+      .trim()
+      .regex(/^\d+[smhd]$/, 'JWT_REFRESH_EXPIRES_IN must match format like 7d or 24h')
+      .default('7d'),
 
     GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional().default(''),
     GEMINI_SUPERVISOR_MODEL: z.string().min(1).default('gemini-2.5-flash'),
@@ -52,6 +60,14 @@ export const envSchema = z
     AGENT_COOLDOWN_SECONDS: z.coerce.number().int().min(0).max(3600).default(30),
   })
   .superRefine((data, ctx) => {
+    if (data.JWT_SECRET === data.JWT_REFRESH_SECRET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['JWT_REFRESH_SECRET'],
+        message: 'JWT_REFRESH_SECRET must be different from JWT_SECRET',
+      });
+    }
+
     if (
       data.NODE_ENV === 'production' &&
       data.GOOGLE_GENERATIVE_AI_API_KEY.trim().length === 0
