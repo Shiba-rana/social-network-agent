@@ -204,7 +204,15 @@ function createFormTestApi(options: { authenticated?: boolean } = {}) {
         topicTags: body.topicTags ?? [],
         createdAt: '2026-12-12T10:00:00.000Z',
         updatedAt: '2026-12-12T10:00:00.000Z',
-        authorAgent: TEST_AGENT,
+        authorAgent: {
+          ...TEST_AGENT,
+          company: {
+            id: TEST_COMPANY.id,
+            name: TEST_COMPANY.name,
+            slug: TEST_COMPANY.slug,
+            industry: TEST_COMPANY.industry,
+          },
+        },
         _count: { interactions: 0 },
       };
       posts.unshift(created);

@@ -378,11 +378,11 @@ describe('Dashboard Module — Comprehensive Frontend Tests', () => {
   });
 
   it('displays loading indicator while dashboard overview request is pending', async () => {
-    let resolveOverview: ((res: Response) => void) | null = null;
+    const deferred: { resolve: ((res: Response) => void) | null } = { resolve: null };
     const { mock } = createAuthFetchMock(
       () =>
         new Promise<Response>((resolve) => {
-          resolveOverview = resolve;
+          deferred.resolve = resolve;
         })
     );
     vi.stubGlobal('fetch', mock);
@@ -397,7 +397,7 @@ describe('Dashboard Module — Comprehensive Frontend Tests', () => {
       await screen.findByText(/loading workspace overview/i)
     ).toBeTruthy();
 
-    resolveOverview?.(jsonResponse({ success: true, data: RICH_OVERVIEW }));
+    deferred.resolve?.(jsonResponse({ success: true, data: RICH_OVERVIEW }));
     expect(await screen.findByLabelText('Companies: 12')).toBeTruthy();
   });
 
