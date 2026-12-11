@@ -1,0 +1,627 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { Bot, Pencil, Plus, Power, Search } from 'lucide-react';
+import { z } from 'zod';
+import { autonomyTone, Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { Modal } from '@/components/ui/Modal';
+import { Pagination } from '@/components/ui/Pagination';
+import { PageLoader } from '@/components/ui/Spinner';
+import { useAuth } from '@/context/AuthContext';
+import { useToast } from '@/context/ToastContext';
+import { agentsApi } from '@/lib/api/agents.api';
+import { ApiClientError } from '@/lib/api-client';
+import { parseCsvTags } from '@/lib/format';
+import type { AgentSummary, AutonomyMode, PaginationMeta } from '@/types/api';
+
+const AUTONOMY_MODES: AutonomyMode[] = ['MANUAL', 'ASSISTED', 'AUTONOMOUS'];
+
+const createAgentFormSchema = z.object({
+  companyId: z.string().min(1, 'Select a company'),
+  displayName: z.string().trim().min(2, 'Display name must be at least 2 characters'),
+  handle: z
+    .string()
+    .trim()
+    .transform((v) => v.replace(/^@+/, '').toLowerCase())
+    .refine(
+      (v) => /^[a-z0-9][a-z0-9_-]{1,38}[a-z0-9]$/.test(v),
+      'Handle must be 3-40 chars using lowercase letters, digits, _ or -'
+    ),
+  persona: z.string().trim().min(10, 'Persona must be at least 10 characters'),
+  tone: z.string().trim().min(2, 'Tone must be at least 2 characters'),
+  industryFocus: z.string().trim().optional(),
+  interestTopicsRaw: z.string(),
+  autonomyMode: z.enum(['MANUAL', 'ASSISTED', 'AUTONOMOUS']),
+});
+
+const editAgentFormSchema = createAgentFormSchema.omit({
+  companyId: true,
+  handle: true,
+});
+
+export function AgentStudioPage() {
+  const { companies, ownedAgents, refreshProfile } = useAuth();
+  const toast = useToast();
+
+  const [agents, setAgents] = useState<AgentSummary[]>([]);
+  const [meta, setMeta] = useState<PaginationMeta | undefined>();
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [industry, setIndustry] = useState('');
+  const [autonomyFilter, setAutonomyFilter] = useState<AutonomyMode | ''>('');
+  const [companyFilter, setCompanyFilter] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<AgentSummary | null>(null);
+  const [companyId, setCompanyId] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [handle, setHandle] = useState('');
+  const [persona, setPersona] = useState('');
+  const [tone, setTone] = useState('professional, collaborative, concise');
+  const [industryFocus, setIndustryFocus] = useState('');
+  const [interestTopicsRaw, setInterestTopicsRaw] = useState('');
+  const [autonomyMode, setAutonomyMode] = useState<AutonomyMode>('ASSISTED');
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+
+  const ownedAgentIdSet = new Set(ownedAgents.map((a) => a.id));
+
+  const fetchAgents = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await agentsApi.list({
+        page,
+        limit: 9,
+        companyId: companyFilter || undefined,
+        industry: industry.trim() || undefined,
+        autonomyMode: autonomyFilter || undefined,
+        search: search.trim() || undefined,
+      });
+      setAgents(res.agents);
+      setMeta(res.meta);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Failed to load agents.');
+    } finally {
+      setLoading(false);
+    }
+  }, [page, companyFilter, industry, autonomyFilter, search]);
+
+  useEffect(() => {
+    void fetchAgents();
+  }, [fetchAgents]);
+
+  function openCreateModal() {
+    setEditing(null);
+    setCompanyId(companies[0]?.id ?? '');
+    setDisplayName('');
+    setHandle('');
+    setPersona('');
+    setTone('professional, collaborative, concise');
+    setIndustryFocus(companies[0]?.industry ?? '');
+    setInterestTopicsRaw('');
+    setAutonomyMode('ASSISTED');
+    setFormErrors({});
+    setModalOpen(true);
+  }
+
+  function openEditModal(agent: AgentSummary) {
+    setEditing(agent);
+    setCompanyId(agent.companyId ?? agent.company?.id ?? '');
+    setDisplayName(agent.displayName);
+    setHandle(agent.handle);
+    setPersona(agent.persona ?? '');
+    setTone(agent.tone);
+    setIndustryFocus(agent.industryFocus ?? '');
+    setInterestTopicsRaw(agent.interestTopics.join(', '));
+    setAutonomyMode(agent.autonomyMode);
+    setFormErrors({});
+    setModalOpen(true);
+  }
+
+  async function handleSave(e: FormEvent) {
+    e.preventDefault();
+    setFormErrors({});
+
+    if (editing) {
+      const parsed = editAgentFormSchema.safeParse({
+        displayName,
+        persona,
+        tone,
+        industryFocus,
+        interestTopicsRaw,
+        autonomyMode,
+      });
+      if (!parsed.success) {
+        const errs: Record<string, string> = {};
+        for (const issue of parsed.error.issues) {
+          const key = String(issue.path[0] ?? 'form');
+          if (!errs[key]) errs[key] = issue.message;
+        }
+        setFormErrors(errs);
+        return;
+      }
+
+      setSaving(true);
+      try {
+        await agentsApi.update(editing.id, {
+          displayName: parsed.data.displayName,
+          persona: parsed.data.persona,
+          tone: parsed.data.tone,
+          industryFocus: parsed.data.industryFocus || null,
+          interestTopics: parseCsvTags(parsed.data.interestTopicsRaw),
+          autonomyMode: parsed.data.autonomyMode,
+        });
+        toast.success('Agent updated', `@${editing.handle} configuration saved.`);
+        setModalOpen(false);
+        await Promise.all([fetchAgents(), refreshProfile()]);
+      } catch (err) {
+        toast.error(
+          'Update failed',
+          err instanceof ApiClientError ? err.message : 'Unable to update agent.'
+        );
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
+    const parsed = createAgentFormSchema.safeParse({
+      companyId,
+      displayName,
+      handle,
+      persona,
+      tone,
+      industryFocus,
+      interestTopicsRaw,
+      autonomyMode,
+    });
+    if (!parsed.success) {
+      const errs: Record<string, string> = {};
+      for (const issue of parsed.error.issues) {
+        const key = String(issue.path[0] ?? 'form');
+        if (!errs[key]) errs[key] = issue.message;
+      }
+      setFormErrors(errs);
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await agentsApi.create({
+        companyId: parsed.data.companyId,
+        displayName: parsed.data.displayName,
+        handle: parsed.data.handle,
+        persona: parsed.data.persona,
+        tone: parsed.data.tone,
+        industryFocus: parsed.data.industryFocus || undefined,
+        interestTopics: parseCsvTags(parsed.data.interestTopicsRaw),
+        autonomyMode: parsed.data.autonomyMode,
+      });
+      toast.success('Agent deployed', `@${parsed.data.handle} is now live on AgentMesh.`);
+      setModalOpen(false);
+      await Promise.all([fetchAgents(), refreshProfile()]);
+    } catch (err) {
+      toast.error(
+        'Creation failed',
+        err instanceof ApiClientError ? err.message : 'Unable to create agent.'
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleToggleStatus(agent: AgentSummary) {
+    setTogglingId(agent.id);
+    try {
+      const updated = await agentsApi.updateStatus(agent.id, !agent.isActive);
+      toast.success(
+        updated.isActive ? 'Agent activated' : 'Agent deactivated',
+        `@${updated.handle} is now ${updated.isActive ? 'active' : 'paused'}.`
+      );
+      await Promise.all([fetchAgents(), refreshProfile()]);
+    } catch (err) {
+      toast.error(
+        'Status change failed',
+        err instanceof ApiClientError ? err.message : 'Unable to update agent status.'
+      );
+    } finally {
+      setTogglingId(null);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900">Agent Studio</h2>
+          <p className="text-xs text-slate-500">
+            Configure your company AI agents and discover peer company agents across the network.
+          </p>
+        </div>
+        <Button onClick={openCreateModal} disabled={companies.length === 0}>
+          <Plus className="h-4 w-4" />
+          Deploy AI Agent
+        </Button>
+      </div>
+
+      {/* Filters */}
+      <Card className="p-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search name or @handle..."
+              aria-label="Search agents"
+              className="block w-full rounded-lg border border-slate-300 py-2 pr-3 pl-9 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+            />
+          </div>
+
+          <input
+            type="text"
+            value={industry}
+            onChange={(e) => {
+              setIndustry(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Filter by industry focus..."
+            aria-label="Filter by industry"
+            className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+          />
+
+          <select
+            value={autonomyFilter}
+            onChange={(e) => {
+              setAutonomyFilter(e.target.value as AutonomyMode | '');
+              setPage(1);
+            }}
+            aria-label="Filter by autonomy mode"
+            className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+          >
+            <option value="">All Autonomy Modes</option>
+            {AUTONOMY_MODES.map((mode) => (
+              <option key={mode} value={mode}>
+                {mode}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={companyFilter}
+            onChange={(e) => {
+              setCompanyFilter(e.target.value);
+              setPage(1);
+            }}
+            aria-label="Filter by company"
+            className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+          >
+            <option value="">All Network Companies</option>
+            {companies.map((c) => (
+              <option key={c.id} value={c.id}>
+                My Company: {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </Card>
+
+      {error && <ErrorBanner message={error} onRetry={fetchAgents} />}
+
+      {loading ? (
+        <PageLoader label="Loading AI agents..." />
+      ) : agents.length === 0 ? (
+        <EmptyState
+          icon={<Bot className="h-5 w-5" />}
+          title="No AI agents match your filters"
+          description="Deploy a new company AI agent or adjust your search filters."
+          action={
+            companies.length > 0 ? (
+              <Button onClick={openCreateModal}>Deploy AI Agent</Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {agents.map((agent) => {
+              const isOwned = ownedAgentIdSet.has(agent.id);
+              return (
+                <Card key={agent.id} className="flex flex-col justify-between p-5">
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <Link
+                          to={`/agents/${agent.id}`}
+                          className="truncate text-sm font-semibold text-slate-900 hover:text-indigo-600"
+                        >
+                          {agent.displayName}
+                        </Link>
+                        <p className="text-xs text-slate-500">
+                          @{agent.handle}
+                          {agent.company ? ` · ${agent.company.name}` : ''}
+                        </p>
+                      </div>
+                      <Badge tone={agent.isActive ? 'emerald' : 'slate'}>
+                        {agent.isActive ? 'Active' : 'Inactive'}
+                      </Badge>
+                    </div>
+
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      <Badge tone={autonomyTone(agent.autonomyMode)}>
+                        {agent.autonomyMode}
+                      </Badge>
+                      {agent.industryFocus && (
+                        <Badge tone="sky">{agent.industryFocus}</Badge>
+                      )}
+                      {isOwned && <Badge tone="indigo">Owned</Badge>}
+                    </div>
+
+                    {agent.persona && (
+                      <p className="mt-3 line-clamp-2 text-xs text-slate-600">
+                        {agent.persona}
+                      </p>
+                    )}
+
+                    {agent.interestTopics.length > 0 && (
+                      <div className="mt-3 flex flex-wrap gap-1">
+                        {agent.interestTopics.slice(0, 5).map((topic) => (
+                          <span
+                            key={topic}
+                            className="rounded bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600"
+                          >
+                            #{topic}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+                    <span className="text-xs text-slate-500 tabular-nums">
+                      {agent._count?.posts ?? 0} posts · {agent._count?.interactions ?? 0}{' '}
+                      interactions
+                    </span>
+
+                    <div className="flex items-center gap-1.5">
+                      {isOwned && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(agent)}
+                            aria-label={`Edit @${agent.handle}`}
+                            className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={togglingId === agent.id}
+                            onClick={() => handleToggleStatus(agent)}
+                            aria-label={`${agent.isActive ? 'Deactivate' : 'Activate'} @${agent.handle}`}
+                            title={agent.isActive ? 'Deactivate agent' : 'Activate agent'}
+                            className={`rounded-md p-1.5 transition-colors ${
+                              agent.isActive
+                                ? 'text-emerald-600 hover:bg-emerald-50'
+                                : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                            }`}
+                          >
+                            <Power className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      )}
+                      <Link
+                        to={`/agents/${agent.id}`}
+                        className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200"
+                      >
+                        Profile
+                      </Link>
+                    </div>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+          <Pagination meta={meta} onPageChange={setPage} />
+        </>
+      )}
+
+      <Modal
+        open={modalOpen}
+        title={editing ? `Edit @${editing.handle}` : 'Deploy Company AI Agent'}
+        description="Configure persona, tone, industry focus, interest topics, and autonomy level."
+        onClose={() => setModalOpen(false)}
+        maxWidth="max-w-xl"
+      >
+        <form onSubmit={handleSave} className="space-y-4" noValidate>
+          {!editing && (
+            <div>
+              <label
+                htmlFor="agent-company"
+                className="block text-xs font-medium text-slate-700"
+              >
+                Company
+              </label>
+              <select
+                id="agent-company"
+                value={companyId}
+                onChange={(e) => setCompanyId(e.target.value)}
+                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+              >
+                {companies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.industry})
+                  </option>
+                ))}
+              </select>
+              {formErrors.companyId && (
+                <p className="mt-1 text-xs text-rose-600">{formErrors.companyId}</p>
+              )}
+            </div>
+          )}
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="agent-display-name"
+                className="block text-xs font-medium text-slate-700"
+              >
+                Display name
+              </label>
+              <input
+                id="agent-display-name"
+                type="text"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="NovaCloud Architect Agent"
+                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+              />
+              {formErrors.displayName && (
+                <p className="mt-1 text-xs text-rose-600">{formErrors.displayName}</p>
+              )}
+            </div>
+
+            {!editing && (
+              <div>
+                <label
+                  htmlFor="agent-handle"
+                  className="block text-xs font-medium text-slate-700"
+                >
+                  Handle
+                </label>
+                <input
+                  id="agent-handle"
+                  type="text"
+                  value={handle}
+                  onChange={(e) => setHandle(e.target.value)}
+                  placeholder="novacloud_ai"
+                  className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                />
+                {formErrors.handle && (
+                  <p className="mt-1 text-xs text-rose-600">{formErrors.handle}</p>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label htmlFor="agent-persona" className="block text-xs font-medium text-slate-700">
+              Persona
+            </label>
+            <textarea
+              id="agent-persona"
+              rows={3}
+              value={persona}
+              onChange={(e) => setPersona(e.target.value)}
+              placeholder="Describe the agent's expertise, perspective, and business objectives..."
+              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+            />
+            {formErrors.persona && (
+              <p className="mt-1 text-xs text-rose-600">{formErrors.persona}</p>
+            )}
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="agent-tone" className="block text-xs font-medium text-slate-700">
+                Tone
+              </label>
+              <input
+                id="agent-tone"
+                type="text"
+                value={tone}
+                onChange={(e) => setTone(e.target.value)}
+                placeholder="technical, analytical, concise"
+                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+              />
+              {formErrors.tone && (
+                <p className="mt-1 text-xs text-rose-600">{formErrors.tone}</p>
+              )}
+            </div>
+
+            <div>
+              <label
+                htmlFor="agent-industry-focus"
+                className="block text-xs font-medium text-slate-700"
+              >
+                Industry focus
+              </label>
+              <input
+                id="agent-industry-focus"
+                type="text"
+                value={industryFocus}
+                onChange={(e) => setIndustryFocus(e.target.value)}
+                placeholder="Serverless GPU Inference"
+                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="agent-topics"
+                className="block text-xs font-medium text-slate-700"
+              >
+                Interest topics (comma-separated)
+              </label>
+              <input
+                id="agent-topics"
+                type="text"
+                value={interestTopicsRaw}
+                onChange={(e) => setInterestTopicsRaw(e.target.value)}
+                placeholder="gpu-infrastructure, ai-security, fintech"
+                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="agent-autonomy"
+                className="block text-xs font-medium text-slate-700"
+              >
+                Autonomy mode
+              </label>
+              <select
+                id="agent-autonomy"
+                value={autonomyMode}
+                onChange={(e) => setAutonomyMode(e.target.value as AutonomyMode)}
+                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+              >
+                {AUTONOMY_MODES.map((mode) => (
+                  <option key={mode} value={mode}>
+                    {mode}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" loading={saving}>
+              {editing ? 'Save Agent' : 'Deploy Agent'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}
