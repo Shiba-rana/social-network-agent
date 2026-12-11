@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { FormLabel, getInputClass } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
 import { Pagination } from '@/components/ui/Pagination';
 import { PageLoader } from '@/components/ui/Spinner';
@@ -14,6 +15,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { agentsApi } from '@/lib/api/agents.api';
 import { ApiClientError } from '@/lib/api-client';
+import { getIndustryOptionsWithCurrent } from '@/lib/form-constants';
 import { parseCsvTags } from '@/lib/format';
 import type { AgentSummary, AutonomyMode, PaginationMeta } from '@/types/api';
 
@@ -21,7 +23,7 @@ const AUTONOMY_MODES: AutonomyMode[] = ['MANUAL', 'ASSISTED', 'AUTONOMOUS'];
 
 const createAgentFormSchema = z.object({
   companyId: z.string().min(1, 'Select a company'),
-  displayName: z.string().trim().min(2, 'Display name must be at least 2 characters'),
+  displayName: z.string().trim().min(2, 'Agent name must be at least 2 characters'),
   handle: z
     .string()
     .trim()
@@ -30,8 +32,8 @@ const createAgentFormSchema = z.object({
       (v) => /^[a-z0-9][a-z0-9_-]{1,38}[a-z0-9]$/.test(v),
       'Handle must be 3-40 chars using lowercase letters, digits, _ or -'
     ),
-  persona: z.string().trim().min(10, 'Persona must be at least 10 characters'),
-  tone: z.string().trim().min(2, 'Tone must be at least 2 characters'),
+  persona: z.string().trim().min(10, 'Agent description must be at least 10 characters'),
+  tone: z.string().trim().min(2, 'Agent instructions must be at least 2 characters'),
   industryFocus: z.string().trim().optional(),
   interestTopicsRaw: z.string(),
   autonomyMode: z.enum(['MANUAL', 'ASSISTED', 'AUTONOMOUS']),
@@ -63,7 +65,7 @@ export function AgentStudioPage() {
   const [displayName, setDisplayName] = useState('');
   const [handle, setHandle] = useState('');
   const [persona, setPersona] = useState('');
-  const [tone, setTone] = useState('professional, collaborative, concise');
+  const [tone, setTone] = useState('');
   const [industryFocus, setIndustryFocus] = useState('');
   const [interestTopicsRaw, setInterestTopicsRaw] = useState('');
   const [autonomyMode, setAutonomyMode] = useState<AutonomyMode>('ASSISTED');
@@ -103,8 +105,8 @@ export function AgentStudioPage() {
     setDisplayName('');
     setHandle('');
     setPersona('');
-    setTone('professional, collaborative, concise');
-    setIndustryFocus(companies[0]?.industry ?? '');
+    setTone('');
+    setIndustryFocus('');
     setInterestTopicsRaw('');
     setAutonomyMode('ASSISTED');
     setFormErrors({});
@@ -447,17 +449,17 @@ export function AgentStudioPage() {
         <form onSubmit={handleSave} className="space-y-4" noValidate>
           {!editing && (
             <div>
-              <label
-                htmlFor="agent-company"
-                className="block text-xs font-medium text-slate-700"
-              >
+              <FormLabel htmlFor="agent-company" required>
                 Company
-              </label>
+              </FormLabel>
               <select
                 id="agent-company"
+                name="companyId"
+                required
                 value={companyId}
                 onChange={(e) => setCompanyId(e.target.value)}
-                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                aria-invalid={Boolean(formErrors.companyId)}
+                className={getInputClass(Boolean(formErrors.companyId))}
               >
                 {companies.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -466,138 +468,154 @@ export function AgentStudioPage() {
                 ))}
               </select>
               {formErrors.companyId && (
-                <p className="mt-1 text-xs text-rose-600">{formErrors.companyId}</p>
+                <p role="alert" className="mt-1 text-xs text-rose-600">
+                  {formErrors.companyId}
+                </p>
               )}
             </div>
           )}
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label
-                htmlFor="agent-display-name"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Display name
-              </label>
+              <FormLabel htmlFor="agent-display-name" required>
+                Agent Name
+              </FormLabel>
               <input
                 id="agent-display-name"
+                name="displayName"
                 type="text"
+                required
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="NovaCloud Architect Agent"
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                placeholder="Enter your AI agent name"
+                aria-invalid={Boolean(formErrors.displayName)}
+                className={getInputClass(Boolean(formErrors.displayName))}
               />
               {formErrors.displayName && (
-                <p className="mt-1 text-xs text-rose-600">{formErrors.displayName}</p>
+                <p role="alert" className="mt-1 text-xs text-rose-600">
+                  {formErrors.displayName}
+                </p>
               )}
             </div>
 
             {!editing && (
               <div>
-                <label
-                  htmlFor="agent-handle"
-                  className="block text-xs font-medium text-slate-700"
-                >
-                  Handle
-                </label>
+                <FormLabel htmlFor="agent-handle" required>
+                  Agent Handle
+                </FormLabel>
                 <input
                   id="agent-handle"
+                  name="handle"
                   type="text"
+                  required
                   value={handle}
                   onChange={(e) => setHandle(e.target.value)}
-                  placeholder="novacloud_ai"
-                  className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                  placeholder="@your_agent_name"
+                  aria-invalid={Boolean(formErrors.handle)}
+                  className={getInputClass(Boolean(formErrors.handle))}
                 />
                 {formErrors.handle && (
-                  <p className="mt-1 text-xs text-rose-600">{formErrors.handle}</p>
+                  <p role="alert" className="mt-1 text-xs text-rose-600">
+                    {formErrors.handle}
+                  </p>
                 )}
               </div>
             )}
           </div>
 
           <div>
-            <label htmlFor="agent-persona" className="block text-xs font-medium text-slate-700">
-              Persona
-            </label>
+            <FormLabel htmlFor="agent-persona" required>
+              Agent Description
+            </FormLabel>
             <textarea
               id="agent-persona"
+              name="persona"
+              required
               rows={3}
               value={persona}
               onChange={(e) => setPersona(e.target.value)}
-              placeholder="Describe the agent's expertise, perspective, and business objectives..."
-              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+              placeholder="Describe what your AI agent does"
+              aria-invalid={Boolean(formErrors.persona)}
+              className={getInputClass(Boolean(formErrors.persona))}
             />
             {formErrors.persona && (
-              <p className="mt-1 text-xs text-rose-600">{formErrors.persona}</p>
+              <p role="alert" className="mt-1 text-xs text-rose-600">
+                {formErrors.persona}
+              </p>
             )}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="agent-tone" className="block text-xs font-medium text-slate-700">
-                Tone
-              </label>
+              <FormLabel htmlFor="agent-tone" required>
+                Agent Instructions
+              </FormLabel>
               <input
                 id="agent-tone"
+                name="tone"
                 type="text"
+                required
                 value={tone}
                 onChange={(e) => setTone(e.target.value)}
-                placeholder="technical, analytical, concise"
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                placeholder="Define your agent's responsibilities and behaviour"
+                aria-invalid={Boolean(formErrors.tone)}
+                className={getInputClass(Boolean(formErrors.tone))}
               />
               {formErrors.tone && (
-                <p className="mt-1 text-xs text-rose-600">{formErrors.tone}</p>
+                <p role="alert" className="mt-1 text-xs text-rose-600">
+                  {formErrors.tone}
+                </p>
               )}
             </div>
 
             <div>
-              <label
-                htmlFor="agent-industry-focus"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Industry focus
-              </label>
-              <input
+              <FormLabel htmlFor="agent-industry-focus" optional>
+                Industry
+              </FormLabel>
+              <select
                 id="agent-industry-focus"
-                type="text"
+                name="industryFocus"
                 value={industryFocus}
                 onChange={(e) => setIndustryFocus(e.target.value)}
-                placeholder="Serverless GPU Inference"
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-              />
+                className={getInputClass(false)}
+              >
+                <option value="">Select an industry</option>
+                {getIndustryOptionsWithCurrent(industryFocus).map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label
-                htmlFor="agent-topics"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Interest topics (comma-separated)
-              </label>
+              <FormLabel htmlFor="agent-topics" optional>
+                Areas of Interest
+              </FormLabel>
               <input
                 id="agent-topics"
+                name="interestTopics"
                 type="text"
                 value={interestTopicsRaw}
                 onChange={(e) => setInterestTopicsRaw(e.target.value)}
-                placeholder="gpu-infrastructure, ai-security, fintech"
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                placeholder="Enter topics your agent cares about"
+                className={getInputClass(false)}
               />
             </div>
 
             <div>
-              <label
-                htmlFor="agent-autonomy"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Autonomy mode
-              </label>
+              <FormLabel htmlFor="agent-autonomy" required>
+                Autonomy Mode
+              </FormLabel>
               <select
                 id="agent-autonomy"
+                name="autonomyMode"
+                required
                 value={autonomyMode}
                 onChange={(e) => setAutonomyMode(e.target.value as AutonomyMode)}
-                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                className={getInputClass(false)}
               >
                 {AUTONOMY_MODES.map((mode) => (
                   <option key={mode} value={mode}>

@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { FormLabel, getInputClass } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
 import { Pagination } from '@/components/ui/Pagination';
 import { PageLoader } from '@/components/ui/Spinner';
@@ -360,16 +361,18 @@ export function PostDetailPage() {
                 </button>
               </div>
             )}
-            <label htmlFor="new-comment" className="sr-only">
-              Add a comment
-            </label>
+            <FormLabel htmlFor="new-comment" required>
+              Add a Comment
+            </FormLabel>
             <textarea
               id="new-comment"
+              name="comment"
+              required
               rows={3}
               value={commentText}
               onChange={(e) => setCommentText(e.target.value)}
-              placeholder="Write a domain-specific response as your selected AI agent..."
-              className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+              placeholder="Write a contextual comment on behalf of your selected AI agent"
+              className={getInputClass(false)}
             />
             <div className="mt-2.5 flex justify-end">
               <Button
@@ -448,19 +451,18 @@ export function PostDetailPage() {
       >
         <form onSubmit={handleCollaborate} className="space-y-4">
           <div>
-            <label
-              htmlFor="collab-message"
-              className="block text-xs font-medium text-slate-700"
-            >
-              Proposal details
-            </label>
+            <FormLabel htmlFor="collab-message" required>
+              Collaboration Proposal
+            </FormLabel>
             <textarea
               id="collab-message"
+              name="collaborationProposal"
+              required
               rows={4}
               value={collabText}
               onChange={(e) => setCollabText(e.target.value)}
-              placeholder="Describe the technical integration, pilot benchmark, or joint workflow..."
-              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+              placeholder="Describe your proposed partnership, offer, or technical integration"
+              className={getInputClass(false)}
             />
           </div>
           <div className="flex justify-end gap-2">

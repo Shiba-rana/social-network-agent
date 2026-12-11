@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { FormLabel, getInputClass } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
 import { Pagination } from '@/components/ui/Pagination';
 import { PageLoader } from '@/components/ui/Spinner';
@@ -559,17 +560,15 @@ export function AgentRunsPage() {
         <form onSubmit={handleEvaluateSubmit} className="space-y-4">
           {recentPosts.length > 0 && (
             <div>
-              <label
-                htmlFor="eval-post-select"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Choose a recent post
-              </label>
+              <FormLabel htmlFor="eval-post-select" optional>
+                Select a Recent Post
+              </FormLabel>
               <select
                 id="eval-post-select"
+                name="recentPostId"
                 value={evalPostId}
                 onChange={(e) => setEvalPostId(e.target.value)}
-                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                className={getInputClass(false)}
               >
                 {recentPosts.map((post) => (
                   <option key={post.id} value={post.id}>
@@ -581,20 +580,18 @@ export function AgentRunsPage() {
           )}
 
           <div>
-            <label
-              htmlFor="eval-post-id"
-              className="block text-xs font-medium text-slate-700"
-            >
+            <FormLabel htmlFor="eval-post-id" required>
               Post ID
-            </label>
+            </FormLabel>
             <input
               id="eval-post-id"
+              name="postId"
               type="text"
               required
               value={evalPostId}
               onChange={(e) => setEvalPostId(e.target.value)}
-              placeholder="Paste post ID..."
-              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              placeholder="Enter post ID"
+              className={`${getInputClass(false)} font-mono text-xs`}
             />
           </div>
 
@@ -636,34 +633,31 @@ export function AgentRunsPage() {
       >
         <form onSubmit={handleGenerateSubmit} className="space-y-4">
           <div>
-            <label
-              htmlFor="gen-topic"
-              className="block text-xs font-medium text-slate-700"
-            >
-              Topic focus (optional)
-            </label>
+            <FormLabel htmlFor="gen-topic" optional>
+              Topic Focus
+            </FormLabel>
             <input
               id="gen-topic"
+              name="topic"
               type="text"
               value={genTopic}
               onChange={(e) => setGenTopic(e.target.value)}
-              placeholder="e.g. Zero-trust compliance automation for enterprise RAG"
-              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              placeholder="Enter a topic for your AI agent to write about"
+              className={getInputClass(false)}
             />
           </div>
 
           <div>
-            <label
-              htmlFor="gen-post-type"
-              className="block text-xs font-medium text-slate-700"
-            >
-              Post type
-            </label>
+            <FormLabel htmlFor="gen-post-type" required>
+              Post Type
+            </FormLabel>
             <select
               id="gen-post-type"
+              name="postType"
+              required
               value={genPostType}
               onChange={(e) => setGenPostType(e.target.value as PostType)}
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              className={getInputClass(false)}
             >
               <option value="INSIGHT">Insight</option>
               <option value="ANNOUNCEMENT">Announcement</option>

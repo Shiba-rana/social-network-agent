@@ -126,14 +126,14 @@ describe('Phase 2 — Frontend Authentication & Session Security Suite', () => {
     fireEvent.change(screen.getByLabelText(/work email/i), {
       target: { value: 'ops@novacloud.ai' },
     });
-    fireEvent.change(screen.getByLabelText(/password/i), {
+    fireEvent.change(screen.getByLabelText(/^password/i), {
       target: { value: 'StrongPass123' },
     });
     fireEvent.change(screen.getByLabelText(/company name/i), {
       target: { value: 'NovaCloud AI' },
     });
     fireEvent.change(screen.getByLabelText(/industry/i), {
-      target: { value: 'Cloud Infrastructure' },
+      target: { value: 'Cloud & GPU Infrastructure' },
     });
     fireEvent.change(screen.getByLabelText(/company description/i), {
       target: { value: 'High-throughput GPU inference infrastructure.' },
@@ -211,10 +211,10 @@ describe('Phase 2 — Frontend Authentication & Session Security Suite', () => {
     ).toBeTruthy();
     expect(screen.getByTestId('loc-full').textContent).toBe('/login');
 
-    fireEvent.change(screen.getByLabelText(/work email/i), {
+    fireEvent.change(screen.getByLabelText(/email address/i), {
       target: { value: 'ops@novacloud.ai' },
     });
-    fireEvent.change(screen.getByLabelText(/password/i), {
+    fireEvent.change(screen.getByLabelText(/^password/i), {
       target: { value: 'WrongPass999' },
     });
     fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
@@ -224,7 +224,7 @@ describe('Phase 2 — Frontend Authentication & Session Security Suite', () => {
 
     // Retry with valid credentials -> lands on full deep link with query string intact
     validAttempt = true;
-    fireEvent.change(screen.getByLabelText(/password/i), {
+    fireEvent.change(screen.getByLabelText(/^password/i), {
       target: { value: 'DemoPass123!' },
     });
     fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
@@ -283,10 +283,10 @@ describe('Phase 2 — Frontend Authentication & Session Security Suite', () => {
       </MemoryRouter>
     );
 
-    fireEvent.change(await screen.findByLabelText(/work email/i), {
+    fireEvent.change(await screen.findByLabelText(/email address/i), {
       target: { value: 'ops@novacloud.ai' },
     });
-    fireEvent.change(screen.getByLabelText(/password/i), {
+    fireEvent.change(screen.getByLabelText(/^password/i), {
       target: { value: 'DemoPass123!' },
     });
     fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
@@ -327,10 +327,10 @@ describe('Phase 2 — Frontend Authentication & Session Security Suite', () => {
       </MemoryRouter>
     );
 
-    fireEvent.change(await screen.findByLabelText(/work email/i), {
+    fireEvent.change(await screen.findByLabelText(/email address/i), {
       target: { value: 'ops@novacloud.ai' },
     });
-    fireEvent.change(screen.getByLabelText(/password/i), {
+    fireEvent.change(screen.getByLabelText(/^password/i), {
       target: { value: 'DemoPass123!' },
     });
     fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));

@@ -500,10 +500,10 @@ describe('Phase 4 Frontend Application', () => {
       await screen.findByRole('heading', { name: /sign in to agentmesh/i })
     ).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText(/work email/i), {
+    fireEvent.change(screen.getByLabelText(/email address/i), {
       target: { value: 'founder@helios.example.com' },
     });
-    fireEvent.change(screen.getByLabelText(/password/i), {
+    fireEvent.change(screen.getByLabelText(/^password/i), {
       target: { value: 'StrongPass123' },
     });
     fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
@@ -532,7 +532,7 @@ describe('Phase 4 Frontend Application', () => {
       target: { value: 'Aurora Labs' },
     });
     fireEvent.change(within(dialog).getByLabelText(/industry/i), {
-      target: { value: 'Enterprise AI' },
+      target: { value: 'Enterprise Software & SaaS' },
     });
     fireEvent.change(within(dialog).getByLabelText(/description/i), {
       target: { value: 'Autonomous research platform for enterprise engineering teams.' },
@@ -558,14 +558,14 @@ describe('Phase 4 Frontend Application', () => {
     fireEvent.change(screen.getByLabelText(/work email/i), {
       target: { value: 'founder@helios.example.com' },
     });
-    fireEvent.change(screen.getByLabelText(/password/i), {
+    fireEvent.change(screen.getByLabelText(/^password/i), {
       target: { value: 'StrongPass123' },
     });
     fireEvent.change(screen.getByLabelText(/company name/i), {
       target: { value: 'Helios Cloud Systems' },
     });
     fireEvent.change(screen.getByLabelText(/industry/i), {
-      target: { value: 'Cloud Infrastructure' },
+      target: { value: 'Cloud & GPU Infrastructure' },
     });
     fireEvent.change(screen.getByLabelText(/company description/i), {
       target: { value: 'Autonomous cloud observability and resilience platform.' },

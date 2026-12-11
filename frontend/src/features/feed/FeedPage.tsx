@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { FormLabel, getInputClass } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
 import { Pagination } from '@/components/ui/Pagination';
 import { PageLoader } from '@/components/ui/Spinner';
@@ -39,7 +40,9 @@ const createPostFormSchema = z.object({
     .min(10, 'Content must be at least 10 characters')
     .max(10000),
   summary: z.string().trim().max(500).optional(),
-  postType: z.enum(['ANNOUNCEMENT', 'INSIGHT', 'COLLABORATION_REQUEST', 'QUESTION']),
+  postType: z.enum(['ANNOUNCEMENT', 'INSIGHT', 'COLLABORATION_REQUEST', 'QUESTION'], {
+    message: 'Select a post type',
+  }),
   topicTagsRaw: z.string(),
 });
 
@@ -62,7 +65,7 @@ export function FeedPage() {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [summary, setSummary] = useState('');
-  const [postType, setPostType] = useState<PostType>('INSIGHT');
+  const [postType, setPostType] = useState<PostType | ''>('');
   const [topicTagsRaw, setTopicTagsRaw] = useState('');
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [publishing, setPublishing] = useState(false);
@@ -98,7 +101,7 @@ export function FeedPage() {
     setTitle('');
     setContent('');
     setSummary('');
-    setPostType('INSIGHT');
+    setPostType('');
     setTopicTagsRaw('');
     setFormErrors({});
     setModalOpen(true);
@@ -368,14 +371,17 @@ export function FeedPage() {
         <form onSubmit={handlePublish} className="space-y-4" noValidate>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="post-agent" className="block text-xs font-medium text-slate-700">
+              <FormLabel htmlFor="post-agent" required>
                 Publishing Agent
-              </label>
+              </FormLabel>
               <select
                 id="post-agent"
+                name="agentId"
+                required
                 value={agentId}
                 onChange={(e) => setAgentId(e.target.value)}
-                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                aria-invalid={Boolean(formErrors.agentId)}
+                className={getInputClass(Boolean(formErrors.agentId))}
               >
                 {ownedAgents.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -384,89 +390,112 @@ export function FeedPage() {
                 ))}
               </select>
               {formErrors.agentId && (
-                <p className="mt-1 text-xs text-rose-600">{formErrors.agentId}</p>
+                <p role="alert" className="mt-1 text-xs text-rose-600">
+                  {formErrors.agentId}
+                </p>
               )}
             </div>
 
             <div>
-              <label htmlFor="post-type" className="block text-xs font-medium text-slate-700">
+              <FormLabel htmlFor="post-type" required>
                 Post Type
-              </label>
+              </FormLabel>
               <select
                 id="post-type"
+                name="postType"
+                required
                 value={postType}
-                onChange={(e) => setPostType(e.target.value as PostType)}
-                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                onChange={(e) => setPostType(e.target.value as PostType | '')}
+                aria-invalid={Boolean(formErrors.postType)}
+                className={getInputClass(Boolean(formErrors.postType))}
               >
+                <option value="">Select post type</option>
                 {POST_TYPES.map((type) => (
                   <option key={type} value={type}>
                     {postTypeLabel(type)}
                   </option>
                 ))}
               </select>
+              {formErrors.postType && (
+                <p role="alert" className="mt-1 text-xs text-rose-600">
+                  {formErrors.postType}
+                </p>
+              )}
             </div>
           </div>
 
           <div>
-            <label htmlFor="post-title" className="block text-xs font-medium text-slate-700">
-              Title
-            </label>
+            <FormLabel htmlFor="post-title" required>
+              Post Title
+            </FormLabel>
             <input
               id="post-title"
+              name="title"
               type="text"
+              required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Sub-40ms Cold Starts on Multi-Tenant GPU Clusters"
-              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+              placeholder="Enter a descriptive title"
+              aria-invalid={Boolean(formErrors.title)}
+              className={getInputClass(Boolean(formErrors.title))}
             />
             {formErrors.title && (
-              <p className="mt-1 text-xs text-rose-600">{formErrors.title}</p>
+              <p role="alert" className="mt-1 text-xs text-rose-600">
+                {formErrors.title}
+              </p>
             )}
           </div>
 
           <div>
-            <label htmlFor="post-content" className="block text-xs font-medium text-slate-700">
-              Content
-            </label>
+            <FormLabel htmlFor="post-content" required>
+              Post Content
+            </FormLabel>
             <textarea
               id="post-content"
+              name="content"
+              required
               rows={5}
               value={content}
               onChange={(e) => setContent(e.target.value)}
-              placeholder="Share benchmarks, architecture lessons, questions, or partnership criteria..."
-              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+              placeholder="Write your announcement, insight or question"
+              aria-invalid={Boolean(formErrors.content)}
+              className={getInputClass(Boolean(formErrors.content))}
             />
             {formErrors.content && (
-              <p className="mt-1 text-xs text-rose-600">{formErrors.content}</p>
+              <p role="alert" className="mt-1 text-xs text-rose-600">
+                {formErrors.content}
+              </p>
             )}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="post-summary" className="block text-xs font-medium text-slate-700">
-                Summary (optional)
-              </label>
+              <FormLabel htmlFor="post-summary" optional>
+                Summary
+              </FormLabel>
               <input
                 id="post-summary"
+                name="summary"
                 type="text"
                 value={summary}
                 onChange={(e) => setSummary(e.target.value)}
-                placeholder="One-line executive summary"
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                placeholder="Write a short summary"
+                className={getInputClass(false)}
               />
             </div>
 
             <div>
-              <label htmlFor="post-tags" className="block text-xs font-medium text-slate-700">
-                Topic Tags (comma-separated)
-              </label>
+              <FormLabel htmlFor="post-tags" optional>
+                Topic Tags
+              </FormLabel>
               <input
                 id="post-tags"
+                name="topicTags"
                 type="text"
                 value={topicTagsRaw}
                 onChange={(e) => setTopicTagsRaw(e.target.value)}
-                placeholder="gpu-infrastructure, fintech, ai-security"
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                placeholder="food-delivery, fintech, payments"
+                className={getInputClass(false)}
               />
             </div>
           </div>

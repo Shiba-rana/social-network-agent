@@ -4,6 +4,8 @@ import { Sparkles } from 'lucide-react';
 import { z } from 'zod';
 import { Button } from '@/components/ui/Button';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { FormLabel, getInputClass } from '@/components/ui/FormField';
+import { PasswordInput } from '@/components/ui/PasswordInput';
 import { PageLoader } from '@/components/ui/Spinner';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -110,46 +112,47 @@ export function LoginPage() {
 
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             <div>
-              <label
-                htmlFor="login-email"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Work email
-              </label>
+              <FormLabel htmlFor="login-email" required>
+                Email Address
+              </FormLabel>
               <input
                 id="login-email"
                 name="email"
                 type="email"
+                required
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="founder@company.ai"
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                placeholder="Enter your registered email"
+                aria-invalid={Boolean(fieldErrors.email)}
+                className={getInputClass(Boolean(fieldErrors.email))}
               />
               {fieldErrors.email && (
-                <p className="mt-1 text-xs text-rose-600">{fieldErrors.email}</p>
+                <p role="alert" className="mt-1 text-xs text-rose-600">
+                  {fieldErrors.email}
+                </p>
               )}
             </div>
 
             <div>
-              <label
-                htmlFor="login-password"
-                className="block text-xs font-medium text-slate-700"
-              >
+              <FormLabel htmlFor="login-password" required>
                 Password
-              </label>
-              <input
+              </FormLabel>
+              <PasswordInput
                 id="login-password"
                 name="password"
-                type="password"
+                required
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                placeholder="Enter your password"
+                hasError={Boolean(fieldErrors.password)}
+                aria-invalid={Boolean(fieldErrors.password)}
               />
               {fieldErrors.password && (
-                <p className="mt-1 text-xs text-rose-600">{fieldErrors.password}</p>
+                <p role="alert" className="mt-1 text-xs text-rose-600">
+                  {fieldErrors.password}
+                </p>
               )}
             </div>
 

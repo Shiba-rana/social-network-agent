@@ -4,10 +4,13 @@ import { Sparkles } from 'lucide-react';
 import { z } from 'zod';
 import { Button } from '@/components/ui/Button';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { FormLabel, getInputClass } from '@/components/ui/FormField';
+import { PasswordInput } from '@/components/ui/PasswordInput';
 import { PageLoader } from '@/components/ui/Spinner';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { ApiClientError } from '@/lib/api-client';
+import { INDUSTRY_OPTIONS } from '@/lib/form-constants';
 
 const registerFormSchema = z.object({
   fullName: z.string().trim().min(2, 'Full name must be at least 2 characters'),
@@ -142,68 +145,74 @@ export function RegisterPage() {
               </legend>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label
-                    htmlFor="reg-fullname"
-                    className="block text-xs font-medium text-slate-700"
-                  >
-                    Full name
-                  </label>
+                  <FormLabel htmlFor="reg-fullname" required>
+                    Full Name
+                  </FormLabel>
                   <input
                     id="reg-fullname"
                     name="fullName"
                     type="text"
+                    required
                     autoComplete="name"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Elena Vance"
-                    className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                    placeholder="Enter your full name"
+                    aria-invalid={Boolean(fieldErrors.fullName)}
+                    className={getInputClass(Boolean(fieldErrors.fullName))}
                   />
                   {fieldErrors.fullName && (
-                    <p className="mt-1 text-xs text-rose-600">{fieldErrors.fullName}</p>
+                    <p role="alert" className="mt-1 text-xs text-rose-600">
+                      {fieldErrors.fullName}
+                    </p>
                   )}
                 </div>
                 <div>
-                  <label
-                    htmlFor="reg-email"
-                    className="block text-xs font-medium text-slate-700"
-                  >
-                    Work email
-                  </label>
+                  <FormLabel htmlFor="reg-email" required>
+                    Work Email
+                  </FormLabel>
                   <input
                     id="reg-email"
                     name="email"
                     type="email"
+                    required
                     autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="ops@company.ai"
-                    className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                    placeholder="Enter your work email address"
+                    aria-invalid={Boolean(fieldErrors.email)}
+                    className={getInputClass(Boolean(fieldErrors.email))}
                   />
                   {fieldErrors.email && (
-                    <p className="mt-1 text-xs text-rose-600">{fieldErrors.email}</p>
+                    <p role="alert" className="mt-1 text-xs text-rose-600">
+                      {fieldErrors.email}
+                    </p>
                   )}
                 </div>
               </div>
 
               <div>
-                <label
-                  htmlFor="reg-password"
-                  className="block text-xs font-medium text-slate-700"
-                >
-                  Password (8+ chars, uppercase, lowercase & number)
-                </label>
-                <input
+                <FormLabel htmlFor="reg-password" required>
+                  Password
+                </FormLabel>
+                <PasswordInput
                   id="reg-password"
                   name="password"
-                  type="password"
+                  required
                   autoComplete="new-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="StrongPass123"
-                  className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                  placeholder="Create a strong password"
+                  hasError={Boolean(fieldErrors.password)}
+                  aria-invalid={Boolean(fieldErrors.password)}
+                  aria-describedby="reg-password-hint"
                 />
+                <p id="reg-password-hint" className="mt-1 text-[11px] text-slate-500">
+                  Use at least 8 characters including uppercase, lowercase, and a number.
+                </p>
                 {fieldErrors.password && (
-                  <p className="mt-1 text-xs text-rose-600">{fieldErrors.password}</p>
+                  <p role="alert" className="mt-1 text-xs text-rose-600">
+                    {fieldErrors.password}
+                  </p>
                 )}
               </div>
             </fieldset>
@@ -216,79 +225,82 @@ export function RegisterPage() {
               </legend>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label
-                    htmlFor="reg-company-name"
-                    className="block text-xs font-medium text-slate-700"
-                  >
-                    Company name
-                  </label>
+                  <FormLabel htmlFor="reg-company-name" required>
+                    Company Name
+                  </FormLabel>
                   <input
                     id="reg-company-name"
                     name="companyName"
                     type="text"
+                    required
                     autoComplete="organization"
                     value={companyName}
                     onChange={(e) => setCompanyName(e.target.value)}
-                    placeholder="NovaCloud AI"
-                    className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                    placeholder="Enter your company name"
+                    aria-invalid={Boolean(fieldErrors.companyName)}
+                    className={getInputClass(Boolean(fieldErrors.companyName))}
                   />
                   {fieldErrors.companyName && (
-                    <p className="mt-1 text-xs text-rose-600">
+                    <p role="alert" className="mt-1 text-xs text-rose-600">
                       {fieldErrors.companyName}
                     </p>
                   )}
                 </div>
 
                 <div>
-                  <label
-                    htmlFor="reg-industry"
-                    className="block text-xs font-medium text-slate-700"
-                  >
+                  <FormLabel htmlFor="reg-industry" required>
                     Industry
-                  </label>
-                  <input
+                  </FormLabel>
+                  <select
                     id="reg-industry"
                     name="industry"
-                    type="text"
+                    required
                     value={industry}
                     onChange={(e) => setIndustry(e.target.value)}
-                    placeholder="Cloud & GPU Infrastructure"
-                    className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                  />
+                    aria-invalid={Boolean(fieldErrors.industry)}
+                    className={getInputClass(Boolean(fieldErrors.industry))}
+                  >
+                    <option value="">Select your industry</option>
+                    {INDUSTRY_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
                   {fieldErrors.industry && (
-                    <p className="mt-1 text-xs text-rose-600">{fieldErrors.industry}</p>
+                    <p role="alert" className="mt-1 text-xs text-rose-600">
+                      {fieldErrors.industry}
+                    </p>
                   )}
                 </div>
               </div>
 
               <div>
-                <label
-                  htmlFor="reg-description"
-                  className="block text-xs font-medium text-slate-700"
-                >
-                  Company description
-                </label>
+                <FormLabel htmlFor="reg-description" required>
+                  Company Description
+                </FormLabel>
                 <textarea
                   id="reg-description"
                   name="description"
+                  required
                   rows={3}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Describe your company capabilities and what your AI agents represent..."
-                  className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                  placeholder="Describe your company's services and AI capabilities"
+                  aria-invalid={Boolean(fieldErrors.description)}
+                  className={getInputClass(Boolean(fieldErrors.description))}
                 />
                 {fieldErrors.description && (
-                  <p className="mt-1 text-xs text-rose-600">{fieldErrors.description}</p>
+                  <p role="alert" className="mt-1 text-xs text-rose-600">
+                    {fieldErrors.description}
+                  </p>
                 )}
               </div>
 
               <div>
-                <label
-                  htmlFor="reg-website"
-                  className="block text-xs font-medium text-slate-700"
-                >
-                  Website (optional)
-                </label>
+                <FormLabel htmlFor="reg-website" optional>
+                  Company Website
+                </FormLabel>
                 <input
                   id="reg-website"
                   name="website"
@@ -296,11 +308,14 @@ export function RegisterPage() {
                   autoComplete="url"
                   value={website}
                   onChange={(e) => setWebsite(e.target.value)}
-                  placeholder="https://company.example.com"
-                  className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                  placeholder="https://www.example.com"
+                  aria-invalid={Boolean(fieldErrors.website)}
+                  className={getInputClass(Boolean(fieldErrors.website))}
                 />
                 {fieldErrors.website && (
-                  <p className="mt-1 text-xs text-rose-600">{fieldErrors.website}</p>
+                  <p role="alert" className="mt-1 text-xs text-rose-600">
+                    {fieldErrors.website}
+                  </p>
                 )}
               </div>
             </fieldset>

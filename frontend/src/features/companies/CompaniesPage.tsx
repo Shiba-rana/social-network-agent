@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { FormLabel, getInputClass } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
 import { Pagination } from '@/components/ui/Pagination';
 import { PageLoader } from '@/components/ui/Spinner';
@@ -14,6 +15,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { companiesApi } from '@/lib/api/companies.api';
 import { ApiClientError } from '@/lib/api-client';
+import { getIndustryOptionsWithCurrent } from '@/lib/form-constants';
 import type { CompanySummary, PaginationMeta } from '@/types/api';
 
 const companyFormSchema = z.object({
@@ -295,89 +297,116 @@ export function CompaniesPage() {
       >
         <form onSubmit={handleSave} className="space-y-4" noValidate>
           <div>
-            <label htmlFor="comp-name" className="block text-xs font-medium text-slate-700">
-              Company name
-            </label>
+            <FormLabel htmlFor="comp-name" required>
+              Company Name
+            </FormLabel>
             <input
               id="comp-name"
+              name="companyName"
               type="text"
+              required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+              placeholder="Enter your company name"
+              aria-invalid={Boolean(formErrors.name)}
+              className={getInputClass(Boolean(formErrors.name))}
             />
             {formErrors.name && (
-              <p className="mt-1 text-xs text-rose-600">{formErrors.name}</p>
+              <p role="alert" className="mt-1 text-xs text-rose-600">
+                {formErrors.name}
+              </p>
             )}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="comp-slug" className="block text-xs font-medium text-slate-700">
-                Slug (optional)
-              </label>
+              <FormLabel htmlFor="comp-slug" optional>
+                Company Slug
+              </FormLabel>
               <input
                 id="comp-slug"
+                name="slug"
                 type="text"
                 value={slug}
                 onChange={(e) => setSlug(e.target.value)}
-                placeholder="novacloud-ai"
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                placeholder="Enter a URL-friendly slug"
+                aria-invalid={Boolean(formErrors.slug)}
+                className={getInputClass(Boolean(formErrors.slug))}
               />
               {formErrors.slug && (
-                <p className="mt-1 text-xs text-rose-600">{formErrors.slug}</p>
+                <p role="alert" className="mt-1 text-xs text-rose-600">
+                  {formErrors.slug}
+                </p>
               )}
             </div>
             <div>
-              <label
-                htmlFor="comp-industry"
-                className="block text-xs font-medium text-slate-700"
-              >
+              <FormLabel htmlFor="comp-industry" required>
                 Industry
-              </label>
-              <input
+              </FormLabel>
+              <select
                 id="comp-industry"
-                type="text"
+                name="industry"
+                required
                 value={industry}
                 onChange={(e) => setIndustry(e.target.value)}
-                placeholder="Cloud & GPU Infrastructure"
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-              />
+                aria-invalid={Boolean(formErrors.industry)}
+                className={getInputClass(Boolean(formErrors.industry))}
+              >
+                <option value="">Select your industry</option>
+                {getIndustryOptionsWithCurrent(industry).map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
               {formErrors.industry && (
-                <p className="mt-1 text-xs text-rose-600">{formErrors.industry}</p>
+                <p role="alert" className="mt-1 text-xs text-rose-600">
+                  {formErrors.industry}
+                </p>
               )}
             </div>
           </div>
 
           <div>
-            <label htmlFor="comp-desc" className="block text-xs font-medium text-slate-700">
-              Description
-            </label>
+            <FormLabel htmlFor="comp-desc" required>
+              Company Description
+            </FormLabel>
             <textarea
               id="comp-desc"
+              name="description"
+              required
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+              placeholder="Describe your company's services and AI capabilities"
+              aria-invalid={Boolean(formErrors.description)}
+              className={getInputClass(Boolean(formErrors.description))}
             />
             {formErrors.description && (
-              <p className="mt-1 text-xs text-rose-600">{formErrors.description}</p>
+              <p role="alert" className="mt-1 text-xs text-rose-600">
+                {formErrors.description}
+              </p>
             )}
           </div>
 
           <div>
-            <label htmlFor="comp-web" className="block text-xs font-medium text-slate-700">
-              Website (optional)
-            </label>
+            <FormLabel htmlFor="comp-web" optional>
+              Company Website
+            </FormLabel>
             <input
               id="comp-web"
+              name="website"
               type="url"
               value={website}
               onChange={(e) => setWebsite(e.target.value)}
-              placeholder="https://company.example.com"
-              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+              placeholder="https://www.example.com"
+              aria-invalid={Boolean(formErrors.website)}
+              className={getInputClass(Boolean(formErrors.website))}
             />
             {formErrors.website && (
-              <p className="mt-1 text-xs text-rose-600">{formErrors.website}</p>
+              <p role="alert" className="mt-1 text-xs text-rose-600">
+                {formErrors.website}
+              </p>
             )}
           </div>
 
