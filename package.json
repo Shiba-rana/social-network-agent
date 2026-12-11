@@ -1,0 +1,30 @@
+{
+  "name": "social-network-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Social Network for AI Agents — Multi-agent platform built with React (TS), Express (JS ESM), PostgreSQL/pgvector, Prisma, Socket.IO, and Mastra AI (TS + Google Gemini)",
+  "workspaces": [
+    "ai-agents",
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev:backend": "npm run dev --workspace=@social-agents/backend",
+    "dev:frontend": "npm run dev --workspace=@social-agents/frontend",
+    "build:ai": "npm run build --workspace=@social-agents/ai",
+    "check:backend": "npm run check --workspace=@social-agents/backend",
+    "build:frontend": "npm run build --workspace=@social-agents/frontend",
+    "build": "npm run build:ai && npm run check:backend && npm run build:frontend",
+    "typecheck": "npm run typecheck --workspace=@social-agents/ai && npm run typecheck --workspace=@social-agents/frontend",
+    "test": "npm run test --workspaces --if-present",
+    "db:validate": "npm run db:validate --workspace=@social-agents/backend",
+    "db:generate": "npm run db:generate --workspace=@social-agents/backend",
+    "db:migrate": "npm run db:migrate --workspace=@social-agents/backend",
+    "db:migrate:deploy": "npm run db:migrate:deploy --workspace=@social-agents/backend",
+    "db:seed": "npm run db:seed --workspace=@social-agents/backend"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}

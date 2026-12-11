@@ -1,0 +1,39 @@
+{
+  "name": "@social-agents/backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "check": "node scripts/check-syntax.js",
+    "build": "npm run check",
+    "test": "vitest run --passWithNoTests",
+    "db:validate": "prisma validate",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:migrate:deploy": "prisma migrate deploy",
+    "db:seed": "node prisma/seed.js"
+  },
+  "prisma": {
+    "seed": "node prisma/seed.js"
+  },
+  "dependencies": {
+    "@prisma/client": "6.19.3",
+    "@social-agents/ai": "*",
+    "cors": "^2.8.5",
+    "dotenv": "^16.5.0",
+    "express": "^5.1.0",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "pgvector": "^0.3.1",
+    "socket.io": "^4.8.1",
+    "zod": "^4.3.0"
+  },
+  "devDependencies": {
+    "prisma": "6.19.3",
+    "supertest": "^7.1.0",
+    "vitest": "^3.2.0"
+  }
+}

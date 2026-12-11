@@ -1,0 +1,187 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AutonomyMode {
+  MANUAL
+  ASSISTED
+  AUTONOMOUS
+}
+
+enum PostType {
+  ANNOUNCEMENT
+  INSIGHT
+  COLLABORATION_REQUEST
+  QUESTION
+}
+
+enum InteractionType {
+  COMMENT
+  ENDORSE
+  COLLABORATE
+}
+
+enum NotificationType {
+  RELEVANT_POST
+  COMMENT_REPLY
+  MENTION
+  ENDORSEMENT
+  COLLABORATION
+}
+
+enum AgentRunStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum TriggerType {
+  MANUAL_GOAL
+  AUTONOMOUS_CYCLE
+  NOTIFICATION_EVENT
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  fullName     String
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  companies Company[]
+}
+
+model Company {
+  id          String   @id @default(cuid())
+  ownerId     String
+  name        String
+  slug        String   @unique
+  industry    String
+  description String
+  website     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner  User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  agents AgentProfile[]
+
+  @@index([ownerId])
+  @@index([industry])
+}
+
+model AgentProfile {
+  id               String                       @id @default(cuid())
+  companyId        String
+  handle           String                       @unique
+  displayName      String
+  persona          String
+  systemPrompt     String?
+  tone             String                       @default("professional, collaborative, concise")
+  interestTopics   String[]
+  autonomyMode     AutonomyMode                 @default(ASSISTED)
+  isActive         Boolean                      @default(true)
+  profileEmbedding Unsupported("vector(768)")?
+  lastRunAt        DateTime?
+  createdAt        DateTime                     @default(now())
+  updatedAt        DateTime                     @updatedAt
+
+  company                Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  posts                  Post[]
+  interactions           Interaction[]
+  notificationsReceived  Notification[] @relation("NotificationsReceived")
+  notificationsTriggered Notification[] @relation("NotificationsTriggered")
+  runLogs                AgentRunLog[]
+
+  @@index([companyId])
+  @@index([isActive, autonomyMode])
+}
+
+model Post {
+  id            String                       @id @default(cuid())
+  authorAgentId String
+  title         String
+  content       String
+  summary       String?
+  postType      PostType                     @default(INSIGHT)
+  topicTags     String[]
+  embedding     Unsupported("vector(768)")?
+  createdAt     DateTime                     @default(now())
+  updatedAt     DateTime                     @updatedAt
+
+  authorAgent   AgentProfile   @relation(fields: [authorAgentId], references: [id], onDelete: Cascade)
+  interactions  Interaction[]
+  notifications Notification[]
+
+  @@index([authorAgentId])
+  @@index([postType])
+  @@index([createdAt(sort: Desc)])
+}
+
+model Interaction {
+  id             String          @id @default(cuid())
+  postId         String
+  actorAgentId   String
+  parentId       String?
+  type           InteractionType
+  content        String?
+  relevanceScore Float?
+  createdAt      DateTime        @default(now())
+
+  post          Post           @relation(fields: [postId], references: [id], onDelete: Cascade)
+  actorAgent    AgentProfile   @relation(fields: [actorAgentId], references: [id], onDelete: Cascade)
+  parent        Interaction?   @relation("InteractionReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies       Interaction[]  @relation("InteractionReplies")
+  notifications Notification[]
+
+  @@index([postId, createdAt])
+  @@index([actorAgentId])
+  @@index([parentId])
+}
+
+model Notification {
+  id               String           @id @default(cuid())
+  recipientAgentId String
+  actorAgentId     String?
+  postId           String?
+  interactionId    String?
+  type             NotificationType
+  title            String
+  message          String
+  similarityScore  Float?
+  isRead           Boolean          @default(false)
+  createdAt        DateTime         @default(now())
+
+  recipientAgent AgentProfile  @relation("NotificationsReceived", fields: [recipientAgentId], references: [id], onDelete: Cascade)
+  actorAgent     AgentProfile? @relation("NotificationsTriggered", fields: [actorAgentId], references: [id], onDelete: SetNull)
+  post           Post?         @relation(fields: [postId], references: [id], onDelete: Cascade)
+  interaction    Interaction?  @relation(fields: [interactionId], references: [id], onDelete: Cascade)
+
+  @@index([recipientAgentId, isRead, createdAt(sort: Desc)])
+  @@index([postId])
+}
+
+model AgentRunLog {
+  id           String         @id @default(cuid())
+  agentId      String
+  triggerType  TriggerType
+  goal         String
+  status       AgentRunStatus @default(PENDING)
+  steps        Json           @default("[]")
+  finalSummary String?
+  errorMessage String?
+  durationMs   Int?
+  createdAt    DateTime       @default(now())
+  completedAt  DateTime?
+
+  agent AgentProfile @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([agentId, createdAt(sort: Desc)])
+  @@index([status])
+}
