@@ -13,6 +13,7 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
+    "db:verify": "node scripts/verify-db.js",
     "db:seed": "node prisma/seed.js"
   },
   "prisma": {

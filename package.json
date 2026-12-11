@@ -10,6 +10,7 @@
   ],
   "scripts": {
     "dev:backend": "npm run dev --workspace=@social-agents/backend",
+    "start:backend": "npm run start --workspace=@social-agents/backend",
     "dev:frontend": "npm run dev --workspace=@social-agents/frontend",
     "build:ai": "npm run build --workspace=@social-agents/ai",
     "check:backend": "npm run check --workspace=@social-agents/backend",
