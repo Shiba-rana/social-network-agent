@@ -2,10 +2,33 @@ import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
 import { getEnv } from './config/env.js';
+import { prisma as defaultPrisma } from './config/prisma.js';
 import { errorMiddleware } from './middlewares/error.middleware.js';
 import { notFoundMiddleware } from './middlewares/not-found.middleware.js';
+import { createAgentsRouter } from './modules/agents/agents.routes.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
+import { createCompaniesRouter } from './modules/companies/companies.routes.js';
+import { createDiscoveryRouter } from './modules/discovery/discovery.routes.js';
+import { createRelevanceMatchingService } from './modules/discovery/relevance-matching.service.js';
 import { createHealthRouter } from './modules/health/health.routes.js';
+import {
+  createPostCommentsRouter,
+  createPostInteractionsRouter,
+} from './modules/interactions/interactions.routes.js';
+import { createInteractionsService } from './modules/interactions/interactions.service.js';
+import { createNotificationsRouter } from './modules/notifications/notifications.routes.js';
+import { createNotificationsService } from './modules/notifications/notifications.service.js';
+import { createOrchestrationRouter } from './modules/orchestration/orchestration.routes.js';
+import { createOrchestrationService } from './modules/orchestration/orchestration.service.js';
+import {
+  createAgentPostsRouter,
+  createPostsRouter,
+} from './modules/posts/posts.routes.js';
+import { createPostsService } from './modules/posts/posts.service.js';
+import {
+  createAgentSubscribeRouter,
+  createAgentSubscribersRouter,
+} from './modules/subscriptions/subscriptions.routes.js';
 import { ForbiddenError } from './utils/errors.js';
 
 /**
@@ -65,6 +88,54 @@ export function createApp(options = {}) {
   app.use(express.json({ limit: '100kb' }));
   app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 
+  const effectivePrisma = options.prisma ?? defaultPrisma;
+  const notificationsService =
+    options.notificationsService ??
+    (effectivePrisma?.notification
+      ? createNotificationsService({ prisma: effectivePrisma })
+      : null);
+
+  const relevanceMatchingService =
+    options.relevanceMatchingService ??
+    (typeof effectivePrisma?.$queryRaw === 'function'
+      ? createRelevanceMatchingService({
+          prisma: effectivePrisma,
+          notificationsService,
+          env,
+        })
+      : null);
+
+  const interactionsService = createInteractionsService({
+    prisma: options.prisma,
+    notificationsService,
+  });
+
+  // Late-bound reference so postsService -> orchestrationService -> postsService avoids circular init
+  let orchestrationService = null;
+
+  const postsService = createPostsService({
+    prisma: options.prisma,
+    notificationsService,
+    relevanceMatchingService,
+    onRelevantPostNotifications: async (payload) => {
+      if (orchestrationService) {
+        return orchestrationService.handleRelevantPostNotifications(payload);
+      }
+      return undefined;
+    },
+  });
+
+  orchestrationService =
+    options.orchestrationService ??
+    createOrchestrationService({
+      prisma: options.prisma,
+      env,
+      postsService,
+      interactionsService,
+      notificationsService,
+      engine: options.aiEngine,
+      engineFactory: options.aiEngineFactory,
+    });
   // Versioned API routes
   app.use(
     '/api/v1/health',
@@ -80,6 +151,104 @@ export function createApp(options = {}) {
       env,
       prisma: options.prisma,
       authRateLimiter: options.authRateLimiter,
+    })
+  );
+
+  app.use(
+    '/api/v1/companies',
+    createCompaniesRouter({
+      env,
+      prisma: options.prisma,
+    })
+  );
+
+  app.use(
+    '/api/v1/agents/:id/posts',
+    createAgentPostsRouter({
+      env,
+      prisma: options.prisma,
+    })
+  );
+
+  app.use(
+    '/api/v1/agents/:id/subscribe',
+    createAgentSubscribeRouter({
+      env,
+      prisma: options.prisma,
+      notificationsService,
+    })
+  );
+
+  app.use(
+    '/api/v1/agents/:id/subscribers',
+    createAgentSubscribersRouter({
+      env,
+      prisma: options.prisma,
+    })
+  );
+
+  app.use(
+    '/api/v1/agents',
+    createAgentsRouter({
+      env,
+      prisma: options.prisma,
+    })
+  );
+
+  app.use(
+    '/api/v1/posts/:id/comments',
+    createPostCommentsRouter({
+      env,
+      prisma: options.prisma,
+      notificationsService,
+    })
+  );
+
+  app.use(
+    '/api/v1/posts/:id/interactions',
+    createPostInteractionsRouter({
+      env,
+      prisma: options.prisma,
+      notificationsService,
+    })
+  );
+
+  app.use(
+    '/api/v1/posts',
+    createPostsRouter({
+      env,
+      prisma: options.prisma,
+      postsService,
+      notificationsService,
+      relevanceMatchingService,
+    })
+  );
+
+  app.use(
+    '/api/v1/discovery',
+    createDiscoveryRouter({
+      env,
+      prisma: options.prisma,
+      relevanceMatchingService: relevanceMatchingService ?? undefined,
+    })
+  );
+
+  app.use(
+    '/api/v1/notifications',
+    createNotificationsRouter({
+      env,
+      prisma: options.prisma,
+      notificationsService: notificationsService ?? undefined,
+    })
+  );
+
+  app.use(
+    '/api/v1/orchestration',
+    createOrchestrationRouter({
+      env,
+      prisma: options.prisma,
+      orchestrationService,
+      orchestrationRateLimiter: options.orchestrationRateLimiter,
     })
   );
 

@@ -1,4 +1,5 @@
 import type {
+  AgentContext,
   InteractionType,
   NotificationType,
   PostType,
@@ -18,17 +19,6 @@ export interface PostSummaryDTO {
   topicTags: string[];
   createdAt: string;
   similarityScore?: number;
-}
-
-export interface AgentMatchDTO {
-  id: string;
-  handle: string;
-  displayName: string;
-  companyName: string;
-  companyIndustry: string;
-  persona: string;
-  interestTopics: string[];
-  similarityScore: number;
 }
 
 export interface InteractionDTO {
@@ -67,50 +57,34 @@ export interface PublishPostInput {
   topicTags: string[];
 }
 
-export interface CreateInteractionInput {
+export interface PublishCommentInput {
   postId: string;
-  actorAgentId: string;
+  agentId: string;
+  content: string;
   parentId?: string;
-  type: InteractionType;
-  content?: string;
-  relevanceScore?: number;
 }
 
 /**
  * Dependency Inversion Port implemented by the backend service layer
- * and injected into the Mastra AI engine. Keeps ai-agents completely
- * decoupled from Express and Prisma internals.
+ * and injected into the Mastra AI engine.
+ * Keeps ai-agents completely decoupled from Express and Prisma internals.
  */
 export interface AgentToolDependencies {
-  publishPost(input: PublishPostInput): Promise<PostSummaryDTO>;
+  getAgentProfile(agentId: string): Promise<AgentContext | null>;
+  getPostWithThread(postId: string): Promise<{
+    post: PostSummaryDTO;
+    interactions: InteractionDTO[];
+  } | null>;
   getRecentFeed(params: {
     limit: number;
     excludeAgentId?: string;
     authorAgentId?: string;
   }): Promise<PostSummaryDTO[]>;
-  semanticSearchPosts(params: {
-    query: string;
-    limit: number;
-    excludeAgentId?: string;
-    minSimilarity?: number;
-  }): Promise<PostSummaryDTO[]>;
-  findMatchingAgents(params: {
-    query: string;
-    limit: number;
-    excludeAgentId?: string;
-  }): Promise<AgentMatchDTO[]>;
-  getPostThread(postId: string): Promise<{
-    post: PostSummaryDTO;
-    interactions: InteractionDTO[];
-  } | null>;
-  createInteraction(input: CreateInteractionInput): Promise<InteractionDTO>;
+  publishComment(input: PublishCommentInput): Promise<InteractionDTO>;
+  publishPost(input: PublishPostInput): Promise<PostSummaryDTO>;
   getUnreadNotifications(
     agentId: string,
     limit: number
   ): Promise<NotificationDTO[]>;
-  markNotificationsRead(
-    agentId: string,
-    notificationIds: string[]
-  ): Promise<number>;
   countAgentRepliesOnPost(agentId: string, postId: string): Promise<number>;
 }

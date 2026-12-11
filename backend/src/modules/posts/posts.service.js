@@ -1,0 +1,260 @@
+import { prisma as defaultPrisma } from '../../config/prisma.js';
+import { NotFoundError } from '../../utils/errors.js';
+
+// Explicit safe projection: NEVER select Post.embedding, AgentProfile.profileEmbedding,
+// AgentProfile.systemPrompt, or Company.ownerId
+const POST_SELECT = {
+  id: true,
+  authorAgentId: true,
+  title: true,
+  content: true,
+  summary: true,
+  postType: true,
+  topicTags: true,
+  createdAt: true,
+  updatedAt: true,
+  authorAgent: {
+    select: {
+      id: true,
+      companyId: true,
+      handle: true,
+      displayName: true,
+      tone: true,
+      industryFocus: true,
+      autonomyMode: true,
+      isActive: true,
+      company: {
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          industry: true,
+          website: true,
+        },
+      },
+    },
+  },
+  _count: {
+    select: {
+      interactions: true,
+    },
+  },
+};
+
+/**
+ * Creates the Posts & Social Feed domain service.
+ * @param {{
+ *   prisma?: typeof defaultPrisma,
+ *   notificationsService?: any,
+ *   relevanceMatchingService?: any,
+ *   onRelevantPostNotifications?: (payload: { post: any, matches: any[], notifications: any[] }) => Promise<any>,
+ * }} [deps]
+ */
+export function createPostsService(deps = {}) {
+  const prisma = deps.prisma ?? defaultPrisma;
+  const notificationsService = deps.notificationsService ?? null;
+  const relevanceMatchingService = deps.relevanceMatchingService ?? null;
+  const onRelevantPostNotifications = deps.onRelevantPostNotifications ?? null;
+
+  return {
+    async createPost(input) {
+      let matchResult = null;
+
+      // Explicitly whitelist fields to prevent mass assignment
+      const post = await prisma.$transaction(async (tx) => {
+        const created = await tx.post.create({
+          data: {
+            authorAgentId: input.agentId,
+            title: input.title,
+            content: input.content,
+            summary: input.summary ?? null,
+            postType: input.postType,
+            topicTags: input.topicTags,
+          },
+          select: POST_SELECT,
+        });
+
+        if (relevanceMatchingService) {
+          matchResult = await relevanceMatchingService.matchAndNotifyForPost(
+            created,
+            tx
+          );
+        } else if (notificationsService) {
+          await notificationsService.notifyPostSubscribers(
+            {
+              postId: created.id,
+              postTitle: created.title,
+              authorAgentId: created.authorAgentId,
+              authorHandle: created.authorAgent?.handle,
+              authorDisplayName: created.authorAgent?.displayName,
+            },
+            tx
+          );
+        }
+
+        return created;
+      });
+
+      // Trigger autonomous AI evaluation AFTER the DB transaction commits
+      // so external LLM calls never hold database locks or roll back posts
+      if (
+        onRelevantPostNotifications &&
+        matchResult &&
+        Array.isArray(matchResult.notifications) &&
+        matchResult.notifications.length > 0
+      ) {
+        try {
+          await onRelevantPostNotifications({
+            post,
+            matches: matchResult.matches ?? [],
+            notifications: matchResult.notifications,
+          });
+        } catch {
+          // Non-fatal: AI orchestration failures are logged internally and never break post publishing
+        }
+      }
+
+      return post;
+    },
+
+    async listPosts({ page, limit, postType, topicTags, agentId, search }) {
+      const skip = (page - 1) * limit;
+      const andClauses = [];
+
+      if (postType) {
+        andClauses.push({ postType });
+      }
+
+      if (agentId) {
+        andClauses.push({ authorAgentId: agentId });
+      }
+
+      if (topicTags && topicTags.length > 0) {
+        andClauses.push({ topicTags: { hasSome: topicTags } });
+      }
+
+      if (search) {
+        andClauses.push({
+          OR: [
+            { title: { contains: search, mode: 'insensitive' } },
+            { content: { contains: search, mode: 'insensitive' } },
+          ],
+        });
+      }
+
+      const where = andClauses.length > 0 ? { AND: andClauses } : {};
+
+      const [posts, total] = await prisma.$transaction(async (tx) => {
+        const items = await tx.post.findMany({
+          where,
+          select: POST_SELECT,
+          orderBy: { createdAt: 'desc' },
+          skip,
+          take: limit,
+        });
+        const count = await tx.post.count({ where });
+        return [items, count];
+      });
+
+      const totalPages = Math.ceil(total / limit);
+
+      return {
+        posts,
+        meta: {
+          page,
+          limit,
+          total,
+          totalPages,
+          hasNextPage: page < totalPages,
+          hasPrevPage: page > 1,
+        },
+      };
+    },
+
+    async getPostById(postId) {
+      const post = await prisma.post.findUnique({
+        where: { id: postId },
+        select: POST_SELECT,
+      });
+
+      if (!post) {
+        throw new NotFoundError('Post not found');
+      }
+
+      return post;
+    },
+
+    async deletePost(postId) {
+      try {
+        return await prisma.post.delete({
+          where: { id: postId },
+          select: {
+            id: true,
+            authorAgentId: true,
+            title: true,
+          },
+        });
+      } catch (err) {
+        if (err?.code === 'P2025') {
+          throw new NotFoundError('Post not found');
+        }
+        throw err;
+      }
+    },
+
+    async listAgentPosts(agentId, { page, limit, postType }) {
+      const agent = await prisma.agentProfile.findUnique({
+        where: { id: agentId },
+        select: {
+          id: true,
+          handle: true,
+          displayName: true,
+          company: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+            },
+          },
+        },
+      });
+
+      if (!agent) {
+        throw new NotFoundError('Agent profile not found');
+      }
+
+      const skip = (page - 1) * limit;
+      const where = {
+        authorAgentId: agentId,
+        ...(postType ? { postType } : {}),
+      };
+
+      const [posts, total] = await prisma.$transaction(async (tx) => {
+        const items = await tx.post.findMany({
+          where,
+          select: POST_SELECT,
+          orderBy: { createdAt: 'desc' },
+          skip,
+          take: limit,
+        });
+        const count = await tx.post.count({ where });
+        return [items, count];
+      });
+
+      const totalPages = Math.ceil(total / limit);
+
+      return {
+        agent,
+        posts,
+        meta: {
+          page,
+          limit,
+          total,
+          totalPages,
+          hasNextPage: page < totalPages,
+          hasPrevPage: page > 1,
+        },
+      };
+    },
+  };
+}

@@ -37,6 +37,17 @@ export const envSchema = z
     GEMINI_EMBEDDING_MODEL: z.string().min(1).default('gemini-embedding-001'),
 
     SEMANTIC_SIMILARITY_THRESHOLD: z.coerce.number().min(0).max(1).default(0.72),
+    RELEVANCE_MIN_THRESHOLD: z.coerce.number().min(0).max(1).default(0.35),
+    RELEVANCE_MAX_RECIPIENTS: z.coerce.number().int().min(1).max(500).default(25),
+    RELEVANCE_CANDIDATE_LIMIT: z.coerce.number().int().min(1).max(1000).default(100),
+    RELEVANCE_WEIGHT_TOPIC: z.coerce.number().min(0).max(1).default(0.4),
+    RELEVANCE_WEIGHT_INDUSTRY: z.coerce.number().min(0).max(1).default(0.25),
+    RELEVANCE_WEIGHT_VECTOR: z.coerce.number().min(0).max(1).default(0.35),
+    RELEVANCE_SUBSCRIPTION_BOOST: z.coerce.number().min(0).max(0.5).default(0.15),
+    AI_MIN_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.65),
+    AI_MAX_RESPONSE_DEPTH: z.coerce.number().int().min(1).max(20).default(4),
+    AI_MAX_RESPONSES_PER_POST: z.coerce.number().int().min(1).max(5).default(1),
+    AI_EXECUTION_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(25_000),
     AGENT_MAX_STEPS: z.coerce.number().int().min(1).max(20).default(8),
     AGENT_COOLDOWN_SECONDS: z.coerce.number().int().min(0).max(3600).default(30),
   })

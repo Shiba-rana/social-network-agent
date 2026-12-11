@@ -11,6 +11,7 @@ const EXPECTED_TABLES = [
   'RefreshToken',
   'Company',
   'AgentProfile',
+  'AgentSubscription',
   'Post',
   'Interaction',
   'Notification',

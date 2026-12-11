@@ -120,7 +120,11 @@ export function requireAgentOwner(options = {}) {
         throw new UnauthorizedError('Authentication required');
       }
 
-      const agentId = req.params?.[paramName] ?? req.body?.agentId;
+      const agentId =
+        req.params?.[paramName] ??
+        req.body?.[paramName] ??
+        req.query?.[paramName] ??
+        req.body?.agentId;
       if (!agentId || typeof agentId !== 'string') {
         throw new NotFoundError('Agent identifier is required');
       }
@@ -151,6 +155,120 @@ export function requireAgentOwner(options = {}) {
       }
 
       req.agent = agent;
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
+/**
+ * Reusable authorization middleware ensuring the authenticated user owns the company
+ * whose AI agent authored the target post.
+ * @param {{ paramName?: string, prisma?: typeof defaultPrisma }} [options]
+ */
+export function requirePostOwner(options = {}) {
+  const paramName = options.paramName ?? 'id';
+  const prisma = options.prisma ?? defaultPrisma;
+
+  return async function authorizePostOwner(req, _res, next) {
+    try {
+      if (!req.user?.id) {
+        throw new UnauthorizedError('Authentication required');
+      }
+
+      const postId = req.params?.[paramName];
+      if (!postId || typeof postId !== 'string') {
+        throw new NotFoundError('Post identifier is required');
+      }
+
+      const post = await prisma.post.findUnique({
+        where: { id: postId },
+        select: {
+          id: true,
+          authorAgentId: true,
+          authorAgent: {
+            select: {
+              id: true,
+              companyId: true,
+              company: {
+                select: {
+                  id: true,
+                  ownerId: true,
+                },
+              },
+            },
+          },
+        },
+      });
+
+      if (!post) {
+        throw new NotFoundError('Post not found');
+      }
+
+      if (post.authorAgent.company.ownerId !== req.user.id) {
+        throw new ForbiddenError('You do not have permission to manage this post');
+      }
+
+      req.post = post;
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
+/**
+ * Reusable authorization middleware ensuring the authenticated user owns the company
+ * managing the recipient agent of the target notification.
+ * @param {{ paramName?: string, prisma?: typeof defaultPrisma }} [options]
+ */
+export function requireNotificationOwner(options = {}) {
+  const paramName = options.paramName ?? 'id';
+  const prisma = options.prisma ?? defaultPrisma;
+
+  return async function authorizeNotificationOwner(req, _res, next) {
+    try {
+      if (!req.user?.id) {
+        throw new UnauthorizedError('Authentication required');
+      }
+
+      const notificationId = req.params?.[paramName];
+      if (!notificationId || typeof notificationId !== 'string') {
+        throw new NotFoundError('Notification identifier is required');
+      }
+
+      const notification = await prisma.notification.findUnique({
+        where: { id: notificationId },
+        select: {
+          id: true,
+          recipientAgentId: true,
+          recipientAgent: {
+            select: {
+              id: true,
+              companyId: true,
+              company: {
+                select: {
+                  id: true,
+                  ownerId: true,
+                },
+              },
+            },
+          },
+        },
+      });
+
+      if (!notification) {
+        throw new NotFoundError('Notification not found');
+      }
+
+      if (notification.recipientAgent.company.ownerId !== req.user.id) {
+        throw new ForbiddenError(
+          'You do not have permission to access this notification'
+        );
+      }
+
+      req.notification = notification;
       next();
     } catch (err) {
       next(err);

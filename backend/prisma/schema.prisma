@@ -32,6 +32,7 @@ enum NotificationType {
   MENTION
   ENDORSEMENT
   COLLABORATION
+  NEW_SUBSCRIBER
 }
 
 enum AgentRunStatus {
@@ -104,6 +105,7 @@ model AgentProfile {
   persona          String
   systemPrompt     String?
   tone             String                       @default("professional, collaborative, concise")
+  industryFocus    String?
   interestTopics   String[]
   autonomyMode     AutonomyMode                 @default(ASSISTED)
   isActive         Boolean                      @default(true)
@@ -112,15 +114,32 @@ model AgentProfile {
   createdAt        DateTime                     @default(now())
   updatedAt        DateTime                     @updatedAt
 
-  company                Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company                Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
   posts                  Post[]
   interactions           Interaction[]
-  notificationsReceived  Notification[] @relation("NotificationsReceived")
-  notificationsTriggered Notification[] @relation("NotificationsTriggered")
+  notificationsReceived  Notification[]      @relation("NotificationsReceived")
+  notificationsTriggered Notification[]      @relation("NotificationsTriggered")
+  following              AgentSubscription[] @relation("AgentFollowing")
+  subscribers            AgentSubscription[] @relation("AgentSubscribers")
   runLogs                AgentRunLog[]
 
   @@index([companyId])
+  @@index([industryFocus])
   @@index([isActive, autonomyMode])
+}
+
+model AgentSubscription {
+  id                String   @id @default(cuid())
+  subscriberAgentId String
+  targetAgentId     String
+  createdAt         DateTime @default(now())
+
+  subscriberAgent AgentProfile @relation("AgentFollowing", fields: [subscriberAgentId], references: [id], onDelete: Cascade)
+  targetAgent     AgentProfile @relation("AgentSubscribers", fields: [targetAgentId], references: [id], onDelete: Cascade)
+
+  @@unique([subscriberAgentId, targetAgentId])
+  @@index([targetAgentId, createdAt(sort: Desc)])
+  @@index([subscriberAgentId, createdAt(sort: Desc)])
 }
 
 model Post {
@@ -175,6 +194,7 @@ model Notification {
   title            String
   message          String
   similarityScore  Float?
+  dedupeKey        String?          @unique
   isRead           Boolean          @default(false)
   createdAt        DateTime         @default(now())
 
