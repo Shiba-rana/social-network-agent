@@ -172,6 +172,7 @@ export function createAgentEngine(
 
         const response = await agent.generate(prompt, {
           maxSteps: safeguards.maxSteps,
+          toolChoice: 'none',
           abortSignal,
           structuredOutput: {
             schema,
