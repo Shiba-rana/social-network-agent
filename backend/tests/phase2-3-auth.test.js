@@ -482,11 +482,20 @@ describe('Phase 2.3 — JWT Authentication System', () => {
     expect(missingCompanyRes.status).toBe(404);
   });
 
-  it('enables Secure flag on refresh cookies in production', () => {
+  it('enables Secure flag on refresh cookies in production and supports cross-origin SameSite=None', () => {
     const prodOpts = getRefreshCookieOptions({ NODE_ENV: 'production' }, 3600_000);
     expect(prodOpts.secure).toBe(true);
     expect(prodOpts.httpOnly).toBe(true);
     expect(prodOpts.sameSite).toBe('lax');
+
+    const crossOriginOpts = getRefreshCookieOptions(
+      { NODE_ENV: 'production', COOKIE_SAME_SITE: 'none' },
+      3600_000
+    );
+    expect(crossOriginOpts.secure).toBe(true);
+    expect(crossOriginOpts.httpOnly).toBe(true);
+    expect(crossOriginOpts.sameSite).toBe('none');
+    expect(crossOriginOpts.path).toBe('/api/v1/auth');
 
     const devOpts = getRefreshCookieOptions({ NODE_ENV: 'development' }, 3600_000);
     expect(devOpts.secure).toBe(false);

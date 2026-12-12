@@ -85,11 +85,25 @@ async function startServer() {
     void shutdown('uncaughtException', 1);
   });
 
-  server.listen(env.PORT, () => {
+  if (env.NODE_ENV === 'production') {
+    if (env.CORS_ORIGIN.includes('localhost')) {
+      logger.warn(
+        'CORS_ORIGIN still references localhost in production; set it to your Vercel frontend origin(s)'
+      );
+    }
+    if (env.CORS_ORIGIN.includes('.vercel.app') && env.COOKIE_SAME_SITE !== 'none') {
+      logger.warn(
+        'Cross-origin Vercel frontend detected with COOKIE_SAME_SITE != "none"; set COOKIE_SAME_SITE=none so refresh cookies work cross-site'
+      );
+    }
+  }
+
+  server.listen(env.PORT, env.HOST, () => {
     logger.info('Express backend server started', {
+      host: env.HOST,
       port: env.PORT,
       environment: env.NODE_ENV,
-      healthEndpoint: `http://localhost:${env.PORT}/api/v1/health`,
+      healthPath: '/api/v1/health',
     });
   });
 }

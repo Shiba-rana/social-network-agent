@@ -14,6 +14,7 @@
     "dev:frontend": "npm run dev --workspace=@social-agents/frontend",
     "build:ai": "npm run build --workspace=@social-agents/ai",
     "check:backend": "npm run check --workspace=@social-agents/backend",
+    "build:render": "npm run build:ai && npm run db:generate && npm run check:backend",
     "build:frontend": "npm run build --workspace=@social-agents/frontend",
     "build": "npm run build:ai && npm run check:backend && npm run build:frontend",
     "typecheck": "npm run typecheck --workspace=@social-agents/ai && npm run typecheck --workspace=@social-agents/frontend",

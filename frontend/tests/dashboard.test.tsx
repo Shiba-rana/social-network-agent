@@ -397,6 +397,10 @@ describe('Dashboard Module — Comprehensive Frontend Tests', () => {
       await screen.findByText(/loading workspace overview/i)
     ).toBeTruthy();
 
+    await waitFor(() => {
+      expect(deferred.resolve).toBeTypeOf('function');
+    });
+
     deferred.resolve?.(jsonResponse({ success: true, data: RICH_OVERVIEW }));
     expect(await screen.findByLabelText('Companies: 12')).toBeTruthy();
   });

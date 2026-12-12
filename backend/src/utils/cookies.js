@@ -32,15 +32,18 @@ export function parseCookies(cookieHeader) {
 
 /**
  * Builds secure cookie attributes for the HTTP-only refresh token cookie.
- * @param {{ NODE_ENV: string }} env
+ * Uses `SameSite=None` + `Secure` when configured for cross-origin production deployments
+ * (e.g., Vercel frontend calling Render backend).
+ * @param {{ NODE_ENV: string, COOKIE_SAME_SITE?: 'lax' | 'strict' | 'none' }} env
  * @param {number} [maxAgeMs]
  */
 export function getRefreshCookieOptions(env, maxAgeMs) {
   const isProd = env.NODE_ENV === 'production';
+  const sameSite = env.COOKIE_SAME_SITE ?? 'lax';
   return {
     httpOnly: true,
-    sameSite: 'lax',
-    secure: isProd,
+    sameSite,
+    secure: isProd || sameSite === 'none',
     path: '/api/v1/auth',
     ...(typeof maxAgeMs === 'number' ? { maxAge: maxAgeMs } : {}),
   };

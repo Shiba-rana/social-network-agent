@@ -1,0 +1,39 @@
+services:
+  - type: web
+    name: ainetwork-backend
+    runtime: node
+    plan: free
+    region: singapore
+    # Root directory must remain the monorepo root so @social-agents/ai workspace compiles cleanly
+    buildCommand: npm ci --include=dev && npm run build:render && npm run db:migrate:deploy
+    startCommand: npm run start:backend
+    healthCheckPath: /api/v1/health?strict=true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: HOST
+        value: 0.0.0.0
+      - key: COOKIE_SAME_SITE
+        value: none
+      - key: JWT_EXPIRES_IN
+        value: 15m
+      - key: JWT_REFRESH_EXPIRES_IN
+        value: 7d
+      - key: GEMINI_SUPERVISOR_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_WORKER_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_EMBEDDING_MODEL
+        value: gemini-embedding-001
+      - key: CORS_ORIGIN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
+        sync: false
+      - key: GOOGLE_GENERATIVE_AI_API_KEY
+        sync: false

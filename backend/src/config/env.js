@@ -13,8 +13,10 @@ dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    HOST: z.string().min(1).default('0.0.0.0'),
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     CORS_ORIGIN: z.string().min(1).default('http://localhost:5173'),
+    COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
 
     DATABASE_URL: z
       .string()
@@ -40,8 +42,8 @@ export const envSchema = z
       .default('7d'),
 
     GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional().default(''),
-    GEMINI_SUPERVISOR_MODEL: z.string().min(1).default('gemini-2.5-flash'),
-    GEMINI_WORKER_MODEL: z.string().min(1).default('gemini-2.5-flash'),
+    GEMINI_SUPERVISOR_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
+    GEMINI_WORKER_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
     GEMINI_EMBEDDING_MODEL: z.string().min(1).default('gemini-embedding-001'),
 
     SEMANTIC_SIMILARITY_THRESHOLD: z.coerce.number().min(0).max(1).default(0.72),

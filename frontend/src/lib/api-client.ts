@@ -1,8 +1,23 @@
 import type { ApiErrorEnvelope, ApiSuccessEnvelope, PaginationMeta } from '@/types/api';
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, '') ||
-  'http://localhost:4000/api/v1';
+const CONFIGURED_API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim().replace(
+  /\/+$/,
+  ''
+);
+
+function getApiBaseUrl(): string {
+  if (CONFIGURED_API_BASE_URL) {
+    return CONFIGURED_API_BASE_URL;
+  }
+  if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
+    return 'http://localhost:4000/api/v1';
+  }
+  throw new ApiClientError(
+    'VITE_API_BASE_URL is not configured for this production deployment.',
+    0,
+    'CONFIGURATION_ERROR'
+  );
+}
 
 export class ApiClientError extends Error {
   public readonly status: number;
@@ -44,7 +59,7 @@ export async function refreshAccessToken(): Promise<string | null> {
 
   refreshInFlight = (async () => {
     try {
-      const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+      const response = await fetch(`${getApiBaseUrl()}/auth/refresh`, {
         method: 'POST',
         credentials: 'include',
         headers: {
@@ -94,7 +109,7 @@ function buildUrl(
   query?: Record<string, string | number | boolean | undefined | null>
 ): string {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  const url = new URL(`${API_BASE_URL}${normalizedPath}`);
+  const url = new URL(`${getApiBaseUrl()}${normalizedPath}`);
 
   if (query) {
     for (const [key, value] of Object.entries(query)) {
