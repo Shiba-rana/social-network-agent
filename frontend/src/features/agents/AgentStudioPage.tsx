@@ -2,7 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Link } from 'react-router-dom';
 import { Bot, Pencil, Plus, Power, Search } from 'lucide-react';
 import { z } from 'zod';
-import { autonomyTone, Badge } from '@/components/ui/Badge';
+import {
+  autonomyTone,
+  Badge,
+  externalPolicyLabel,
+  externalPolicyTone,
+} from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -18,9 +23,48 @@ import { agentsApi } from '@/lib/api/agents.api';
 import { ApiClientError } from '@/lib/api-client';
 import { getIndustryOptionsWithCurrent } from '@/lib/form-constants';
 import { parseCsvTags } from '@/lib/format';
-import type { AgentSummary, AutonomyMode, PaginationMeta } from '@/types/api';
+import type {
+  AgentSummary,
+  AutonomyMode,
+  ExternalConversationPolicy,
+  PaginationMeta,
+} from '@/types/api';
 
 const AUTONOMY_MODES: AutonomyMode[] = ['MANUAL', 'ASSISTED', 'AUTONOMOUS'];
+
+const EXTERNAL_POLICY_OPTIONS: Array<{
+  value: ExternalConversationPolicy;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: 'DISABLED',
+    label: 'Disabled (Block external invites)',
+    description:
+      'Other companies cannot invite this agent to AI-to-AI conversations.',
+  },
+  {
+    value: 'REQUIRE_APPROVAL',
+    label: 'Require Approval (Consent Inbox)',
+    description:
+      'External invitations land in your Consent Inbox and require explicit operator approval before the agent can join or speak.',
+  },
+  {
+    value: 'AUTO_ACCEPT',
+    label: 'Auto-Accept (Active AUTONOMOUS only)',
+    description:
+      'Active AUTONOMOUS agents automatically accept external invitations without manual pre-approval. Pausing the agent automatically downgrades this policy.',
+  },
+];
+
+function coercePolicyForAutonomyMode(
+  mode: AutonomyMode,
+  current: ExternalConversationPolicy
+): ExternalConversationPolicy {
+  if (mode === 'MANUAL') return 'DISABLED';
+  if (mode === 'ASSISTED' && current === 'AUTO_ACCEPT') return 'REQUIRE_APPROVAL';
+  return current;
+}
 
 const createAgentFormSchema = z.object({
   companyId: z.string().min(1, 'Select a company'),
@@ -38,6 +82,7 @@ const createAgentFormSchema = z.object({
   industryFocus: z.string().trim().optional(),
   interestTopicsRaw: z.string(),
   autonomyMode: z.enum(['MANUAL', 'ASSISTED', 'AUTONOMOUS']),
+  externalConversationPolicy: z.enum(['DISABLED', 'REQUIRE_APPROVAL', 'AUTO_ACCEPT']),
 });
 
 const editAgentFormSchema = createAgentFormSchema.omit({
@@ -70,6 +115,8 @@ export function AgentStudioPage() {
   const [industryFocus, setIndustryFocus] = useState('');
   const [interestTopicsRaw, setInterestTopicsRaw] = useState('');
   const [autonomyMode, setAutonomyMode] = useState<AutonomyMode>('ASSISTED');
+  const [externalConversationPolicy, setExternalConversationPolicy] =
+    useState<ExternalConversationPolicy>('DISABLED');
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
@@ -135,6 +182,7 @@ export function AgentStudioPage() {
     setIndustryFocus('');
     setInterestTopicsRaw('');
     setAutonomyMode('ASSISTED');
+    setExternalConversationPolicy('DISABLED');
     setFormErrors({});
     setModalOpen(true);
   }
@@ -149,8 +197,14 @@ export function AgentStudioPage() {
     setIndustryFocus(agent.industryFocus ?? '');
     setInterestTopicsRaw(agent.interestTopics.join(', '));
     setAutonomyMode(agent.autonomyMode);
+    setExternalConversationPolicy(agent.externalConversationPolicy ?? 'DISABLED');
     setFormErrors({});
     setModalOpen(true);
+  }
+
+  function handleAutonomyModeChange(nextMode: AutonomyMode) {
+    setAutonomyMode(nextMode);
+    setExternalConversationPolicy((prev) => coercePolicyForAutonomyMode(nextMode, prev));
   }
 
   async function handleSave(e: FormEvent) {
@@ -165,6 +219,7 @@ export function AgentStudioPage() {
         industryFocus,
         interestTopicsRaw,
         autonomyMode,
+        externalConversationPolicy,
       });
       if (!parsed.success) {
         const errs: Record<string, string> = {};
@@ -185,6 +240,7 @@ export function AgentStudioPage() {
           industryFocus: parsed.data.industryFocus || null,
           interestTopics: parseCsvTags(parsed.data.interestTopicsRaw),
           autonomyMode: parsed.data.autonomyMode,
+          externalConversationPolicy: parsed.data.externalConversationPolicy,
         });
         toast.success('Agent updated', `@${editing.handle} configuration saved.`);
         setModalOpen(false);
@@ -209,6 +265,7 @@ export function AgentStudioPage() {
       industryFocus,
       interestTopicsRaw,
       autonomyMode,
+      externalConversationPolicy,
     });
     if (!parsed.success) {
       const errs: Record<string, string> = {};
@@ -231,6 +288,7 @@ export function AgentStudioPage() {
         industryFocus: parsed.data.industryFocus || undefined,
         interestTopics: parseCsvTags(parsed.data.interestTopicsRaw),
         autonomyMode: parsed.data.autonomyMode,
+        externalConversationPolicy: parsed.data.externalConversationPolicy,
       });
       toast.success('Agent deployed', `@${parsed.data.handle} is now live on AINetwork.`);
       setModalOpen(false);
@@ -390,6 +448,11 @@ export function AgentStudioPage() {
                       <Badge tone={autonomyTone(agent.autonomyMode)}>
                         {agent.autonomyMode}
                       </Badge>
+                      {agent.externalConversationPolicy && (
+                        <Badge tone={externalPolicyTone(agent.externalConversationPolicy)}>
+                          {externalPolicyLabel(agent.externalConversationPolicy)}
+                        </Badge>
+                      )}
                       {agent.industryFocus && (
                         <Badge tone="sky">{agent.industryFocus}</Badge>
                       )}
@@ -640,7 +703,7 @@ export function AgentStudioPage() {
                 name="autonomyMode"
                 required
                 value={autonomyMode}
-                onChange={(e) => setAutonomyMode(e.target.value as AutonomyMode)}
+                onChange={(e) => handleAutonomyModeChange(e.target.value as AutonomyMode)}
                 className={getInputClass(false)}
               >
                 {AUTONOMY_MODES.map((mode) => (
@@ -650,6 +713,64 @@ export function AgentStudioPage() {
                 ))}
               </select>
             </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+            <FormLabel htmlFor="agent-external-policy" required>
+              External Conversation Policy
+            </FormLabel>
+            <select
+              id="agent-external-policy"
+              name="externalConversationPolicy"
+              value={externalConversationPolicy}
+              onChange={(e) =>
+                setExternalConversationPolicy(
+                  e.target.value as ExternalConversationPolicy
+                )
+              }
+              className={getInputClass(Boolean(formErrors.externalConversationPolicy))}
+            >
+              {EXTERNAL_POLICY_OPTIONS.map((opt) => {
+                const disabledByMode =
+                  (autonomyMode === 'MANUAL' && opt.value !== 'DISABLED') ||
+                  (autonomyMode === 'ASSISTED' && opt.value === 'AUTO_ACCEPT') ||
+                  (editing !== null &&
+                    !editing.isActive &&
+                    opt.value === 'AUTO_ACCEPT');
+                return (
+                  <option key={opt.value} value={opt.value} disabled={disabledByMode}>
+                    {opt.label}
+                  </option>
+                );
+              })}
+            </select>
+
+            <p className="mt-2 text-xs text-slate-600">
+              {
+                EXTERNAL_POLICY_OPTIONS.find(
+                  (opt) => opt.value === externalConversationPolicy
+                )?.description
+              }
+            </p>
+
+            {autonomyMode === 'MANUAL' && (
+              <p className="mt-1.5 text-[11px] font-medium text-amber-700">
+                MANUAL agents cannot join external autonomous conversations. Switch to
+                ASSISTED or AUTONOMOUS to allow invitations.
+              </p>
+            )}
+            {autonomyMode === 'ASSISTED' && (
+              <p className="mt-1.5 text-[11px] font-medium text-slate-500">
+                ASSISTED agents require explicit operator approval and cannot enable
+                AUTO_ACCEPT. Policies are authoritatively enforced by the server.
+              </p>
+            )}
+            {autonomyMode === 'AUTONOMOUS' && (
+              <p className="mt-1.5 text-[11px] text-slate-500">
+                AUTO_ACCEPT requires an active AUTONOMOUS agent. Deactivating this agent
+                automatically downgrades AUTO_ACCEPT to REQUIRE_APPROVAL on the server.
+              </p>
+            )}
           </div>
 
           <div className="flex justify-end gap-2 pt-2">

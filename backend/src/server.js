@@ -3,6 +3,8 @@ import { getEnv } from './config/env.js';
 import { logger } from './config/logger.js';
 import { connectPrisma, disconnectPrisma } from './config/prisma.js';
 import { createApp } from './app.js';
+import { createLeaseRecoveryScheduler } from './modules/conversations/lease-recovery.scheduler.js';
+import { attachSocketServer } from './realtime/socket.server.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -10,11 +12,29 @@ async function startServer() {
   const env = getEnv();
   const app = createApp({ env });
   const server = http.createServer(app);
+  const socketServer = attachSocketServer(server, {
+    env,
+    realtimeEmitter: app.locals.realtimeEmitter,
+    logger,
+  });
+
+  let leaseRecoveryScheduler = null;
 
   // Connect Prisma without exposing database credentials
   const dbResult = await connectPrisma();
   if (dbResult.connected) {
     logger.info('PostgreSQL connected via Prisma');
+
+    if (app.locals.conversationManager) {
+      leaseRecoveryScheduler = createLeaseRecoveryScheduler({
+        conversationManager: app.locals.conversationManager,
+        logger,
+      });
+      const startupRecovery = await leaseRecoveryScheduler.start();
+      logger.info('Conversation lease recovery scheduler started', {
+        totalRecovered: startupRecovery.initial?.totalRecovered ?? 0,
+      });
+    }
   } else if (env.NODE_ENV === 'production') {
     logger.error('Failed to connect to PostgreSQL on startup', {
       errorCode: dbResult.errorCode,
@@ -44,6 +64,14 @@ async function startServer() {
     forceTimer.unref();
 
     try {
+      if (leaseRecoveryScheduler) {
+        leaseRecoveryScheduler.stop();
+        logger.info('Conversation lease recovery scheduler stopped');
+      }
+
+      await socketServer.close();
+      logger.info('Socket.IO server closed cleanly');
+
       await new Promise((resolve, reject) => {
         server.close((err) => {
           if (err) {

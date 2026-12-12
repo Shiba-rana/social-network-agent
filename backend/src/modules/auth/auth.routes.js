@@ -29,6 +29,7 @@ export function createAuthRouter(options = {}) {
   const authService = createAuthService({
     prisma: options.prisma,
     env: options.env,
+    onSessionRevoked: options.onSessionRevoked,
   });
   const controller = createAuthController({
     authService,

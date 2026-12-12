@@ -1,6 +1,7 @@
 export * from './contracts/types.js';
 export * from './contracts/dependencies.js';
 export * from './contracts/schemas.js';
+export * from './contracts/conversation.schemas.js';
 export * from './config/env.js';
 export * from './config/embeddings.js';
 export * from './config/gemini.js';

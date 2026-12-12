@@ -15,6 +15,7 @@ import {
   setAccessToken,
   setOnUnauthorized,
 } from '@/lib/api-client';
+import { disconnectConversationSocket } from '@/lib/socket';
 import type { AgentSummary, AuthMeUser, CompanyWithAgents } from '@/types/api';
 
 export interface OwnedAgentOption extends AgentSummary {
@@ -72,6 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setOnUnauthorized(() => {
+      disconnectConversationSocket();
       clearApiCache();
       setUser(null);
       setUnreadCount(0);
@@ -143,6 +145,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await authApi.logout();
     } finally {
+      disconnectConversationSocket();
       clearApiCache();
       setAccessToken(null);
       setUser(null);

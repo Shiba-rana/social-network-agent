@@ -140,4 +140,41 @@ describe('Phase 2.1 — Express Backend Foundation', () => {
       safeField: 'visible',
     });
   });
+
+  it('handles OPTIONS preflight for /auth/login and /auth/refresh with exact configured origins and credentials', async () => {
+    const multiOriginEnv = {
+      ...testEnv,
+      CORS_ORIGIN: 'http://localhost:5173/, https://ainetwork.vercel.app ',
+    };
+    const app = createApp({
+      env: multiOriginEnv,
+      checkDb: async () => ({ status: 'connected', latencyMs: 1, pgvectorEnabled: true }),
+    });
+
+    for (const path of ['/api/v1/auth/login', '/api/v1/auth/refresh']) {
+      for (const origin of ['http://localhost:5173', 'https://ainetwork.vercel.app']) {
+        const res = await request(app)
+          .options(path)
+          .set('Origin', origin)
+          .set('Access-Control-Request-Method', 'POST')
+          .set('Access-Control-Request-Headers', 'content-type,authorization');
+
+        expect(res.status).toBe(204);
+        expect(res.headers['access-control-allow-origin']).toBe(origin);
+        expect(res.headers['access-control-allow-credentials']).toBe('true');
+        expect(res.headers['access-control-allow-methods']).toContain('POST');
+        expect(res.headers['access-control-allow-methods']).toContain('OPTIONS');
+        expect(res.headers['access-control-allow-headers']).toContain('Content-Type');
+        expect(res.headers['access-control-allow-headers']).toContain('Authorization');
+      }
+
+      const blocked = await request(app)
+        .options(path)
+        .set('Origin', 'https://untrusted.example.com')
+        .set('Access-Control-Request-Method', 'POST');
+
+      expect(blocked.status).toBe(403);
+      expect(blocked.headers['access-control-allow-origin']).toBeUndefined();
+    }
+  });
 });

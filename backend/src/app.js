@@ -8,6 +8,9 @@ import { notFoundMiddleware } from './middlewares/not-found.middleware.js';
 import { createAgentsRouter } from './modules/agents/agents.routes.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { createCompaniesRouter } from './modules/companies/companies.routes.js';
+import { createConversationManagerService } from './modules/conversations/conversation-manager.service.js';
+import { createConversationsRouter } from './modules/conversations/conversations.routes.js';
+import { createConversationsService } from './modules/conversations/conversations.service.js';
 import { createDashboardRouter } from './modules/dashboard/dashboard.routes.js';
 import { createDiscoveryRouter } from './modules/discovery/discovery.routes.js';
 import { createEmbeddingSyncService } from './modules/discovery/embedding-sync.service.js';
@@ -31,6 +34,7 @@ import {
   createAgentSubscribeRouter,
   createAgentSubscribersRouter,
 } from './modules/subscriptions/subscriptions.routes.js';
+import { createRealtimeEmitter } from './realtime/realtime-emitter.js';
 import { ForbiddenError } from './utils/errors.js';
 
 /**
@@ -41,7 +45,7 @@ import { ForbiddenError } from './utils/errors.js';
 export function parseAllowedOrigins(rawOrigins) {
   return rawOrigins
     .split(',')
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
     .filter(Boolean);
 }
 
@@ -63,28 +67,30 @@ export function createApp(options = {}) {
   // Security headers
   app.use(helmet());
 
-  // Environment-driven CORS
-  app.use(
-    cors({
-      origin(origin, callback) {
-        // Allow non-browser / same-origin requests with no Origin header
-        if (!origin) {
-          callback(null, true);
-          return;
-        }
+  // Environment-driven CORS (must execute before API routes & handles OPTIONS preflight)
+  const corsOptions = {
+    origin(origin, callback) {
+      // Allow non-browser / same-origin requests with no Origin header
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
 
-        if (allowedOrigins.includes(origin)) {
-          callback(null, true);
-          return;
-        }
+      const normalizedOrigin = origin.trim().replace(/\/+$/, '');
+      if (allowedOrigins.includes(normalizedOrigin)) {
+        callback(null, true);
+        return;
+      }
 
-        callback(new ForbiddenError('Origin not allowed by CORS policy'));
-      },
-      credentials: true,
-      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization'],
-    })
-  );
+      callback(new ForbiddenError('Origin not allowed by CORS policy'));
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
+    optionsSuccessStatus: 204,
+  };
+
+  app.use(cors(corsOptions));
 
   // Request body parsing with payload limits
   app.use(express.json({ limit: '100kb' }));
@@ -145,6 +151,40 @@ export function createApp(options = {}) {
       engine: options.aiEngine,
       engineFactory: options.aiEngineFactory,
     });
+
+  const realtimeEmitter = options.realtimeEmitter ?? createRealtimeEmitter();
+
+  const conversationsService =
+    options.conversationsService ??
+    createConversationsService({
+      prisma: options.prisma,
+      notificationsService,
+      realtimeEmitter,
+    });
+
+  const externalOnEvent = options.conversationManagerOptions?.onEvent ?? null;
+  const conversationManager =
+    options.conversationManager ??
+    createConversationManagerService({
+      prisma: options.prisma,
+      conversationsService,
+      orchestrationService,
+      env,
+      ...(options.conversationManagerOptions ?? {}),
+      onEvent: (event, payload) => {
+        if (payload?.conversationId) {
+          realtimeEmitter.emitConversationEvent(payload.conversationId, event, payload);
+        }
+        if (typeof externalOnEvent === 'function') {
+          externalOnEvent(event, payload);
+        }
+      },
+    });
+
+  // Expose single shared instances for server lifecycle hooks (lease recovery & Socket.IO)
+  app.locals.realtimeEmitter = realtimeEmitter;
+  app.locals.conversationsService = conversationsService;
+  app.locals.conversationManager = conversationManager;
   // Versioned API routes
   app.use(
     '/api/v1/health',
@@ -161,6 +201,8 @@ export function createApp(options = {}) {
       prisma: options.prisma,
       authRateLimiter: options.authRateLimiter,
       refreshRateLimiter: options.refreshRateLimiter,
+      onSessionRevoked: (userId) =>
+        realtimeEmitter.disconnectUserSockets(userId, 'SESSION_REVOKED'),
     })
   );
 
@@ -269,6 +311,17 @@ export function createApp(options = {}) {
       prisma: options.prisma,
       orchestrationService,
       orchestrationRateLimiter: options.orchestrationRateLimiter,
+    })
+  );
+
+  app.use(
+    '/api/v1/conversations',
+    createConversationsRouter({
+      env,
+      prisma: options.prisma,
+      conversationsService,
+      conversationManager,
+      conversationRateLimiter: options.conversationRateLimiter,
     })
   );
 

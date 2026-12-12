@@ -47,6 +47,16 @@ const NotificationsPage = lazy(() =>
 const AgentRunsPage = lazy(() =>
   import('@/features/runs/AgentRunsPage').then((m) => ({ default: m.AgentRunsPage }))
 );
+const ConversationsPage = lazy(() =>
+  import('@/features/conversations/ConversationsPage').then((m) => ({
+    default: m.ConversationsPage,
+  }))
+);
+const ConversationDetailPage = lazy(() =>
+  import('@/features/conversations/ConversationDetailPage').then((m) => ({
+    default: m.ConversationDetailPage,
+  }))
+);
 
 export function AppRoutes() {
   return (
@@ -69,6 +79,8 @@ export function AppRoutes() {
                 <Route path="/feed" element={<FeedPage />} />
                 <Route path="/posts/:id" element={<PostDetailPage />} />
                 <Route path="/discovery" element={<DiscoveryPage />} />
+                <Route path="/conversations" element={<ConversationsPage />} />
+                <Route path="/conversations/:id" element={<ConversationDetailPage />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
                 <Route path="/runs" element={<AgentRunsPage />} />
               </Route>

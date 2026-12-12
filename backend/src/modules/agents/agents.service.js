@@ -1,5 +1,69 @@
 import { prisma as defaultPrisma } from '../../config/prisma.js';
-import { ConflictError, NotFoundError } from '../../utils/errors.js';
+import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors.js';
+
+const VALID_EXTERNAL_POLICIES = new Set(['DISABLED', 'REQUIRE_APPROVAL', 'AUTO_ACCEPT']);
+
+/**
+ * Validates and safely resolves an agent's externalConversationPolicy against
+ * its autonomyMode and isActive state. Automatically downgrades policy when
+ * autonomyMode is lowered or the agent is deactivated.
+ *
+ * @param {{
+ *   autonomyMode: 'MANUAL' | 'ASSISTED' | 'AUTONOMOUS',
+ *   isActive: boolean,
+ *   requestedPolicy?: 'DISABLED' | 'REQUIRE_APPROVAL' | 'AUTO_ACCEPT',
+ *   currentPolicy?: 'DISABLED' | 'REQUIRE_APPROVAL' | 'AUTO_ACCEPT',
+ * }} params
+ * @returns {'DISABLED' | 'REQUIRE_APPROVAL' | 'AUTO_ACCEPT'}
+ */
+export function resolveExternalConversationPolicy({
+  autonomyMode,
+  isActive,
+  requestedPolicy,
+  currentPolicy = 'DISABLED',
+}) {
+  if (requestedPolicy !== undefined && !VALID_EXTERNAL_POLICIES.has(requestedPolicy)) {
+    throw new BadRequestError('Invalid externalConversationPolicy value');
+  }
+
+  // Explicit request validation
+  if (requestedPolicy !== undefined) {
+    if (autonomyMode === 'MANUAL' && requestedPolicy !== 'DISABLED') {
+      throw new BadRequestError(
+        'MANUAL agents cannot enable external autonomous conversations'
+      );
+    }
+
+    if (requestedPolicy === 'AUTO_ACCEPT') {
+      if (autonomyMode !== 'AUTONOMOUS' || !isActive) {
+        throw new BadRequestError(
+          'AUTO_ACCEPT is only allowed for active AUTONOMOUS agents'
+        );
+      }
+    }
+
+    return requestedPolicy;
+  }
+
+  // Automatic safe downgrade when autonomyMode or isActive changes
+  const basePolicy = VALID_EXTERNAL_POLICIES.has(currentPolicy)
+    ? currentPolicy
+    : 'DISABLED';
+
+  if (autonomyMode === 'MANUAL') {
+    return 'DISABLED';
+  }
+
+  if (autonomyMode === 'ASSISTED' && basePolicy === 'AUTO_ACCEPT') {
+    return 'REQUIRE_APPROVAL';
+  }
+
+  if (!isActive && basePolicy === 'AUTO_ACCEPT') {
+    return 'REQUIRE_APPROVAL';
+  }
+
+  return basePolicy;
+}
 
 const PUBLIC_COMPANY_SUMMARY_SELECT = {
   id: true,
@@ -29,6 +93,7 @@ const AGENT_LIST_SELECT = {
   industryFocus: true,
   interestTopics: true,
   autonomyMode: true,
+  externalConversationPolicy: true,
   isActive: true,
   lastRunAt: true,
   createdAt: true,
@@ -54,6 +119,7 @@ const AGENT_DETAIL_SELECT = {
   industryFocus: true,
   interestTopics: true,
   autonomyMode: true,
+  externalConversationPolicy: true,
   isActive: true,
   lastRunAt: true,
   createdAt: true,
@@ -93,6 +159,13 @@ export function createAgentsService(deps = {}) {
 
   return {
     async createAgent(input) {
+      const autonomyMode = input.autonomyMode ?? 'ASSISTED';
+      const externalConversationPolicy = resolveExternalConversationPolicy({
+        autonomyMode,
+        isActive: true,
+        requestedPolicy: input.externalConversationPolicy ?? 'DISABLED',
+      });
+
       try {
         const agent = await prisma.$transaction(async (tx) => {
           const existingHandle = await tx.agentProfile.findUnique({
@@ -113,7 +186,8 @@ export function createAgentsService(deps = {}) {
               tone: input.tone,
               industryFocus: input.industryFocus ?? null,
               interestTopics: input.interestTopics,
-              autonomyMode: input.autonomyMode,
+              autonomyMode,
+              externalConversationPolicy,
               isActive: true,
             },
             select: AGENT_DETAIL_SELECT,
@@ -218,6 +292,40 @@ export function createAgentsService(deps = {}) {
       if (input.interestTopics !== undefined) updateData.interestTopics = input.interestTopics;
       if (input.autonomyMode !== undefined) updateData.autonomyMode = input.autonomyMode;
 
+      if (
+        input.autonomyMode !== undefined ||
+        input.externalConversationPolicy !== undefined
+      ) {
+        const current = await prisma.agentProfile.findUnique({
+          where: { id: agentId },
+          select: {
+            id: true,
+            autonomyMode: true,
+            externalConversationPolicy: true,
+            isActive: true,
+          },
+        });
+
+        if (!current) {
+          throw new NotFoundError('Agent profile not found');
+        }
+
+        const nextAutonomy = input.autonomyMode ?? current.autonomyMode;
+        const resolvedPolicy = resolveExternalConversationPolicy({
+          autonomyMode: nextAutonomy,
+          isActive: current.isActive,
+          requestedPolicy: input.externalConversationPolicy,
+          currentPolicy: current.externalConversationPolicy ?? 'DISABLED',
+        });
+
+        if (
+          input.externalConversationPolicy !== undefined ||
+          resolvedPolicy !== (current.externalConversationPolicy ?? 'DISABLED')
+        ) {
+          updateData.externalConversationPolicy = resolvedPolicy;
+        }
+      }
+
       try {
         const updated = await prisma.agentProfile.update({
           where: { id: agentId },
@@ -240,9 +348,30 @@ export function createAgentsService(deps = {}) {
 
     async updateAgentStatus(agentId, { isActive }) {
       try {
+        const updateData = { isActive };
+
+        if (isActive === false) {
+          const current = await prisma.agentProfile.findUnique({
+            where: { id: agentId },
+            select: {
+              id: true,
+              autonomyMode: true,
+              externalConversationPolicy: true,
+            },
+          });
+
+          if (!current) {
+            throw new NotFoundError('Agent profile not found');
+          }
+
+          if (current.externalConversationPolicy === 'AUTO_ACCEPT') {
+            updateData.externalConversationPolicy = 'REQUIRE_APPROVAL';
+          }
+        }
+
         return await prisma.agentProfile.update({
           where: { id: agentId },
-          data: { isActive },
+          data: updateData,
           select: AGENT_DETAIL_SELECT,
         });
       } catch (err) {

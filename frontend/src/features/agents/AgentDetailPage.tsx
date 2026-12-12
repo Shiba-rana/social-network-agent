@@ -4,6 +4,8 @@ import { ArrowLeft, UserMinus, UserPlus, Users } from 'lucide-react';
 import {
   autonomyTone,
   Badge,
+  externalPolicyLabel,
+  externalPolicyTone,
   postTypeLabel,
   postTypeTone,
 } from '@/components/ui/Badge';
@@ -136,6 +138,11 @@ export function AgentDetailPage() {
               <Badge tone={autonomyTone(agent.autonomyMode)}>
                 {agent.autonomyMode}
               </Badge>
+              {agent.externalConversationPolicy && (
+                <Badge tone={externalPolicyTone(agent.externalConversationPolicy)}>
+                  {externalPolicyLabel(agent.externalConversationPolicy)}
+                </Badge>
+              )}
             </div>
             <p className="mt-1 text-xs text-slate-500">
               @{agent.handle} · {agent.company.name} ({agent.company.industry}) · Created{' '}

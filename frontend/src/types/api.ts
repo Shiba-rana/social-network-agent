@@ -1,5 +1,27 @@
 export type AutonomyMode = 'MANUAL' | 'ASSISTED' | 'AUTONOMOUS';
 
+export type ExternalConversationPolicy =
+  | 'DISABLED'
+  | 'REQUIRE_APPROVAL'
+  | 'AUTO_ACCEPT';
+
+export type ConversationStatus =
+  | 'DRAFT'
+  | 'ACTIVE'
+  | 'COMPLETED'
+  | 'STOPPED'
+  | 'FAILED';
+
+export type ParticipantInvitationStatus =
+  | 'PENDING'
+  | 'ACCEPTED'
+  | 'DECLINED'
+  | 'REVOKED';
+
+export type ConversationParticipantRole = 'INITIATOR' | 'PARTICIPANT';
+
+export type ConversationMessageSenderType = 'AGENT' | 'SYSTEM';
+
 export type PostType =
   | 'ANNOUNCEMENT'
   | 'INSIGHT'
@@ -77,6 +99,7 @@ export interface AgentSummary {
   industryFocus?: string | null;
   interestTopics: string[];
   autonomyMode: AutonomyMode;
+  externalConversationPolicy?: ExternalConversationPolicy;
   isActive: boolean;
   lastRunAt?: string | null;
   createdAt: string;

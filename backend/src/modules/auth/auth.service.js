@@ -69,6 +69,7 @@ function toSafeUser(user) {
 export function createAuthService(deps = {}) {
   const prisma = deps.prisma ?? defaultPrisma;
   const resolveEnv = () => deps.env ?? getEnv();
+  const onSessionRevoked = deps.onSessionRevoked ?? null;
 
   return {
     async register(input, meta = {}) {
@@ -340,6 +341,15 @@ export function createAuthService(deps = {}) {
       }
 
       const tokenHash = hashToken(rawRefreshToken);
+      let ownerUserId = null;
+      if (typeof prisma.refreshToken?.findUnique === 'function') {
+        const existing = await prisma.refreshToken.findUnique({
+          where: { tokenHash },
+          select: { userId: true },
+        });
+        ownerUserId = existing?.userId ?? null;
+      }
+
       const result = await prisma.refreshToken.updateMany({
         where: {
           tokenHash,
@@ -349,6 +359,23 @@ export function createAuthService(deps = {}) {
           revokedAt: new Date(),
         },
       });
+
+      if (result.count > 0 && ownerUserId && onSessionRevoked) {
+        let hasOtherActiveSession = false;
+        if (typeof prisma.refreshToken?.count === 'function') {
+          const remaining = await prisma.refreshToken.count({
+            where: {
+              userId: ownerUserId,
+              revokedAt: null,
+              expiresAt: { gt: new Date() },
+            },
+          });
+          hasOtherActiveSession = remaining > 0;
+        }
+        if (!hasOtherActiveSession) {
+          await Promise.resolve(onSessionRevoked(ownerUserId)).catch(() => {});
+        }
+      }
 
       return { revoked: result.count > 0 };
     },
@@ -379,6 +406,7 @@ export function createAuthService(deps = {}) {
                   tone: true,
                   interestTopics: true,
                   autonomyMode: true,
+                  externalConversationPolicy: true,
                   isActive: true,
                   createdAt: true,
                 },

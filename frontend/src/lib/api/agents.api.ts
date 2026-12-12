@@ -3,6 +3,7 @@ import type {
   AgentDetail,
   AgentSummary,
   AutonomyMode,
+  ExternalConversationPolicy,
   PostItem,
   PostType,
   SubscriberEntry,
@@ -17,6 +18,7 @@ export interface CreateAgentPayload {
   industryFocus?: string | null;
   interestTopics?: string[];
   autonomyMode?: AutonomyMode;
+  externalConversationPolicy?: ExternalConversationPolicy;
 }
 
 export interface UpdateAgentPayload {
@@ -26,6 +28,7 @@ export interface UpdateAgentPayload {
   industryFocus?: string | null;
   interestTopics?: string[];
   autonomyMode?: AutonomyMode;
+  externalConversationPolicy?: ExternalConversationPolicy;
 }
 
 export const agentsApi = {

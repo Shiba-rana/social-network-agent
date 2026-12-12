@@ -1,4 +1,5 @@
 import {
+  AIAbortedError,
   AIError,
   AIProviderError,
   AIRateLimitError,
@@ -67,18 +68,33 @@ export function classifyAIError(err: unknown): AIError {
   });
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new AIAbortedError('AI execution cancelled before retry backoff'));
+  }
+
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new AIAbortedError('AI execution cancelled during retry backoff'));
+    };
+
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
     if (typeof timer.unref === 'function') {
       timer.unref();
     }
+
+    signal?.addEventListener('abort', onAbort, { once: true });
   });
 }
 
 /**
- * Executes an async AI operation with an AbortController execution timeout and
- * exponential backoff retries strictly for safe transient failures.
+ * Executes an async AI operation with an AbortController execution timeout,
+ * optional caller cancellation signal, and exponential backoff retries strictly
+ * for safe transient failures.
  */
 export async function executeWithRetryAndTimeout<T>(
   fn: (abortSignal: AbortSignal) => Promise<T>,
@@ -86,15 +102,24 @@ export async function executeWithRetryAndTimeout<T>(
     timeoutMs: number;
     maxRetries: number;
     baseDelayMs?: number;
+    signal?: AbortSignal;
     onRetry?: (attempt: number, error: AIError) => void;
   }
 ): Promise<T> {
   const baseDelayMs = options.baseDelayMs ?? 150;
+  const externalSignal = options.signal;
   let lastError: AIError | null = null;
 
   for (let attempt = 0; attempt <= options.maxRetries; attempt += 1) {
+    if (externalSignal?.aborted) {
+      throw new AIAbortedError('AI execution cancelled by caller');
+    }
+
     const controller = new AbortController();
     let timerId: ReturnType<typeof setTimeout> | undefined;
+    let onExternalAbort: (() => void) | undefined;
+
+    const racePromises: Array<Promise<T>> = [];
 
     const timeoutPromise = new Promise<never>((_, reject) => {
       timerId = setTimeout(() => {
@@ -106,12 +131,36 @@ export async function executeWithRetryAndTimeout<T>(
       }
     });
 
+    if (externalSignal) {
+      const abortPromise = new Promise<never>((_, reject) => {
+        onExternalAbort = () => {
+          controller.abort();
+          reject(new AIAbortedError('AI execution cancelled by caller'));
+        };
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      });
+      racePromises.push(abortPromise);
+    }
+
+    racePromises.push(fn(controller.signal), timeoutPromise);
+
     try {
-      const result = await Promise.race([fn(controller.signal), timeoutPromise]);
+      const result = await Promise.race(racePromises);
       if (timerId) clearTimeout(timerId);
+      if (externalSignal && onExternalAbort) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
       return result;
     } catch (err) {
       if (timerId) clearTimeout(timerId);
+      if (externalSignal && onExternalAbort) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
+
+      if (externalSignal?.aborted && !(err instanceof AIAbortedError)) {
+        throw new AIAbortedError('AI execution cancelled by caller', err);
+      }
+
       const classified = classifyAIError(err);
       lastError = classified;
 
@@ -121,7 +170,7 @@ export async function executeWithRetryAndTimeout<T>(
       }
 
       options.onRetry?.(attempt + 1, classified);
-      await delay(baseDelayMs * 2 ** attempt);
+      await delay(baseDelayMs * 2 ** attempt, externalSignal);
     }
   }
 

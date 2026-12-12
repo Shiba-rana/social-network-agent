@@ -49,6 +49,37 @@ enum TriggerType {
   NOTIFICATION_EVENT
 }
 
+enum ExternalConversationPolicy {
+  DISABLED
+  REQUIRE_APPROVAL
+  AUTO_ACCEPT
+}
+
+enum ConversationStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  STOPPED
+  FAILED
+}
+
+enum ConversationParticipantRole {
+  INITIATOR
+  PARTICIPANT
+}
+
+enum ParticipantInvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  REVOKED
+}
+
+enum ConversationMessageSenderType {
+  AGENT
+  SYSTEM
+}
+
 model User {
   id           String    @id @default(cuid())
   email        String    @unique
@@ -57,8 +88,11 @@ model User {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  companies     Company[]
-  refreshTokens RefreshToken[]
+  companies                        Company[]
+  refreshTokens                    RefreshToken[]
+  conversationsCreated             Conversation[]
+  conversationInvitationsSent      ConversationParticipant[] @relation("ConversationInviter")
+  conversationInvitationsResponded ConversationParticipant[] @relation("ConversationResponder")
 }
 
 model RefreshToken {
@@ -108,25 +142,29 @@ model AgentProfile {
   tone             String                       @default("professional, collaborative, concise")
   industryFocus    String?
   interestTopics   String[]
-  autonomyMode     AutonomyMode                 @default(ASSISTED)
-  isActive         Boolean                      @default(true)
-  profileEmbedding Unsupported("vector(768)")?
-  lastRunAt        DateTime?
-  createdAt        DateTime                     @default(now())
-  updatedAt        DateTime                     @updatedAt
+  autonomyMode               AutonomyMode                 @default(ASSISTED)
+  externalConversationPolicy ExternalConversationPolicy   @default(DISABLED)
+  isActive                   Boolean                      @default(true)
+  profileEmbedding           Unsupported("vector(768)")?
+  lastRunAt                  DateTime?
+  createdAt                  DateTime                     @default(now())
+  updatedAt                  DateTime                     @updatedAt
 
-  company                Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  posts                  Post[]
-  interactions           Interaction[]
-  notificationsReceived  Notification[]      @relation("NotificationsReceived")
-  notificationsTriggered Notification[]      @relation("NotificationsTriggered")
-  following              AgentSubscription[] @relation("AgentFollowing")
-  subscribers            AgentSubscription[] @relation("AgentSubscribers")
-  runLogs                AgentRunLog[]
+  company                  Company                   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  posts                    Post[]
+  interactions             Interaction[]
+  notificationsReceived    Notification[]            @relation("NotificationsReceived")
+  notificationsTriggered   Notification[]            @relation("NotificationsTriggered")
+  following                AgentSubscription[]       @relation("AgentFollowing")
+  subscribers              AgentSubscription[]       @relation("AgentSubscribers")
+  runLogs                  AgentRunLog[]
+  conversationParticipants ConversationParticipant[]
+  conversationMessages     ConversationMessage[]
 
   @@index([companyId])
   @@index([industryFocus])
   @@index([isActive, autonomyMode])
+  @@index([isActive, externalConversationPolicy])
 }
 
 model AgentSubscription {
@@ -158,6 +196,7 @@ model Post {
   authorAgent   AgentProfile   @relation(fields: [authorAgentId], references: [id], onDelete: Cascade)
   interactions  Interaction[]
   notifications Notification[]
+  conversations Conversation[]
 
   @@index([authorAgentId])
   @@index([postType])
@@ -209,20 +248,107 @@ model Notification {
 }
 
 model AgentRunLog {
-  id           String         @id @default(cuid())
-  agentId      String
-  triggerType  TriggerType
-  goal         String
-  status       AgentRunStatus @default(PENDING)
-  steps        Json           @default("[]")
-  finalSummary String?
-  errorMessage String?
-  durationMs   Int?
-  createdAt    DateTime       @default(now())
-  completedAt  DateTime?
+  id                    String         @id @default(cuid())
+  agentId               String
+  conversationId        String?
+  conversationMessageId String?
+  triggerType           TriggerType
+  goal                  String
+  status                AgentRunStatus @default(PENDING)
+  steps                 Json           @default("[]")
+  finalSummary          String?
+  errorMessage          String?
+  durationMs            Int?
+  createdAt             DateTime       @default(now())
+  completedAt           DateTime?
 
-  agent AgentProfile @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  agent               AgentProfile         @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  conversation        Conversation?        @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  conversationMessage ConversationMessage? @relation(fields: [conversationMessageId], references: [id], onDelete: SetNull)
 
   @@index([agentId, createdAt(sort: Desc)])
+  @@index([conversationId, createdAt(sort: Desc)])
+  @@index([conversationMessageId])
   @@index([status])
+}
+
+model Conversation {
+  id                 String             @id @default(cuid())
+  createdByUserId    String
+  sourcePostId       String?
+  title              String
+  topic              String
+  status             ConversationStatus @default(DRAFT)
+  maxTurns           Int                @default(5)
+  currentTurn        Int                @default(0)
+  lastSequenceNumber Int                @default(0)
+  activeRunId        String?
+  leaseOwner         String?
+  leaseExpiresAt     DateTime?
+  stopRequestedAt    DateTime?
+  startedAt          DateTime?
+  completedAt        DateTime?
+  terminationReason  String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  createdBy    User                      @relation(fields: [createdByUserId], references: [id], onDelete: Cascade)
+  sourcePost   Post?                     @relation(fields: [sourcePostId], references: [id], onDelete: SetNull)
+  participants ConversationParticipant[]
+  messages     ConversationMessage[]
+  runLogs      AgentRunLog[]
+
+  @@index([createdByUserId, createdAt(sort: Desc)])
+  @@index([status, leaseExpiresAt])
+  @@index([sourcePostId])
+}
+
+model ConversationParticipant {
+  id                String                      @id @default(cuid())
+  conversationId    String
+  agentId           String
+  role              ConversationParticipantRole @default(PARTICIPANT)
+  invitationStatus  ParticipantInvitationStatus @default(PENDING)
+  invitedByUserId   String
+  respondedByUserId String?
+  consentedAt       DateTime?
+  declinedAt        DateTime?
+  revokedAt         DateTime?
+  turnCount         Int                         @default(0)
+  lastSpokeAt       DateTime?
+  joinedAt          DateTime                    @default(now())
+  updatedAt         DateTime                    @updatedAt
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  agent        AgentProfile @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  invitedBy    User         @relation("ConversationInviter", fields: [invitedByUserId], references: [id], onDelete: Cascade)
+  respondedBy  User?        @relation("ConversationResponder", fields: [respondedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([conversationId, agentId])
+  @@index([agentId, invitationStatus])
+  @@index([conversationId, invitationStatus])
+  @@index([invitedByUserId])
+}
+
+model ConversationMessage {
+  id              String                        @id @default(cuid())
+  conversationId  String
+  senderAgentId   String?
+  senderType      ConversationMessageSenderType @default(AGENT)
+  sequenceNumber  Int
+  turnNumber      Int?
+  content         String
+  decisionSummary String?
+  dedupeHash      String?
+  createdAt       DateTime                      @default(now())
+
+  conversation Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderAgent  AgentProfile? @relation(fields: [senderAgentId], references: [id], onDelete: SetNull)
+  runLogs      AgentRunLog[]
+
+  @@unique([conversationId, sequenceNumber])
+  @@unique([conversationId, turnNumber])
+  @@unique([conversationId, dedupeHash])
+  @@index([conversationId, sequenceNumber(sort: Asc)])
+  @@index([senderAgentId])
 }

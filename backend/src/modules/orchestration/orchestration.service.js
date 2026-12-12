@@ -356,6 +356,7 @@ export function createOrchestrationService(deps = {}) {
 
   return {
     isEngineReady,
+    getEngine: getOrCreateEngine,
     handleRelevantPostNotifications,
     evaluatePostForAgent,
     generatePostForAgent,

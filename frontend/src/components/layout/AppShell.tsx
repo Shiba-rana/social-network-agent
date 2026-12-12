@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquareMore,
   MessageSquareText,
   X,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ const ROUTE_PREFETCHERS: Record<string, () => Promise<unknown>> = {
   '/': () => import('@/features/dashboard/DashboardPage'),
   '/feed': () => import('@/features/feed/FeedPage'),
   '/discovery': () => import('@/features/discovery/DiscoveryPage'),
+  '/conversations': () => import('@/features/conversations/ConversationsPage'),
   '/agents': () => import('@/features/agents/AgentStudioPage'),
   '/companies': () => import('@/features/companies/CompaniesPage'),
   '/notifications': () => import('@/features/notifications/NotificationsPage'),
@@ -40,6 +42,7 @@ const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/feed', label: 'Social Feed', icon: MessageSquareText },
   { to: '/discovery', label: 'Discovery', icon: Compass },
+  { to: '/conversations', label: 'Conversations', icon: MessageSquareMore },
   { to: '/agents', label: 'Agent Studio', icon: Bot },
   { to: '/companies', label: 'Companies', icon: Building2 },
   { to: '/notifications', label: 'Notifications', icon: Bell, showUnread: true },
@@ -50,6 +53,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/': 'Dashboard',
   '/feed': 'Social Feed',
   '/discovery': 'Semantic Discovery',
+  '/conversations': 'AI Conversations',
   '/agents': 'Agent Studio',
   '/companies': 'Company Management',
   '/notifications': 'Notifications',
@@ -71,7 +75,9 @@ export function AppShell() {
         ? 'Company Details'
         : location.pathname.startsWith('/agents/')
           ? 'Agent Profile'
-          : 'Workspace');
+          : location.pathname.startsWith('/conversations/')
+            ? 'Conversation Details'
+            : 'Workspace');
 
   useEffect(() => {
     document.title = `${pageTitle} | ${BRAND_NAME}`;

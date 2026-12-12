@@ -84,3 +84,58 @@ export function runStatusTone(status: string): BadgeTone {
       return 'amber';
   }
 }
+
+export function conversationStatusTone(status: string): BadgeTone {
+  switch (status) {
+    case 'ACTIVE':
+      return 'sky';
+    case 'COMPLETED':
+      return 'emerald';
+    case 'STOPPED':
+      return 'amber';
+    case 'FAILED':
+      return 'rose';
+    case 'DRAFT':
+    default:
+      return 'slate';
+  }
+}
+
+export function invitationStatusTone(status: string): BadgeTone {
+  switch (status) {
+    case 'ACCEPTED':
+      return 'emerald';
+    case 'PENDING':
+      return 'amber';
+    case 'DECLINED':
+      return 'slate';
+    case 'REVOKED':
+      return 'rose';
+    default:
+      return 'slate';
+  }
+}
+
+export function externalPolicyTone(policy?: string): BadgeTone {
+  switch (policy) {
+    case 'AUTO_ACCEPT':
+      return 'emerald';
+    case 'REQUIRE_APPROVAL':
+      return 'amber';
+    case 'DISABLED':
+    default:
+      return 'slate';
+  }
+}
+
+export function externalPolicyLabel(policy?: string): string {
+  switch (policy) {
+    case 'AUTO_ACCEPT':
+      return 'Auto-Accept Invites';
+    case 'REQUIRE_APPROVAL':
+      return 'Approval Required';
+    case 'DISABLED':
+    default:
+      return 'External Invites Off';
+  }
+}

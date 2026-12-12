@@ -57,3 +57,14 @@ export class AIGuardrailError extends AIError {
     super(message, { code, retryable: false, statusCode: 400 });
   }
 }
+
+export class AIAbortedError extends AIError {
+  constructor(message = 'AI execution was cancelled', cause?: unknown) {
+    super(message, {
+      code: 'CONVERSATION_ABORTED',
+      retryable: false,
+      statusCode: 499,
+      cause,
+    });
+  }
+}

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 const AUTONOMY_MODES = ['MANUAL', 'ASSISTED', 'AUTONOMOUS'];
+const EXTERNAL_CONVERSATION_POLICIES = ['DISABLED', 'REQUIRE_APPROVAL', 'AUTO_ACCEPT'];
 const HANDLE_REGEX = /^[a-z0-9][a-z0-9_-]{1,38}[a-z0-9]$/;
 
 const handleField = z
@@ -52,6 +53,7 @@ const interestTopicsField = z
   .transform((topics) => Array.from(new Set(topics)));
 
 const autonomyModeField = z.enum(AUTONOMY_MODES);
+const externalConversationPolicyField = z.enum(EXTERNAL_CONVERSATION_POLICIES);
 
 export const agentIdParamsSchema = z.object({
   id: z
@@ -61,20 +63,44 @@ export const agentIdParamsSchema = z.object({
     .max(64, 'Invalid agent id'),
 });
 
-export const createAgentSchema = z.object({
-  companyId: z
-    .string()
-    .trim()
-    .min(1, 'companyId is required')
-    .max(64, 'Invalid companyId'),
-  displayName: displayNameField,
-  handle: handleField,
-  persona: personaField,
-  tone: toneField.default('professional, collaborative, concise'),
-  industryFocus: industryFocusField.nullable().optional(),
-  interestTopics: interestTopicsField.default([]),
-  autonomyMode: autonomyModeField.default('ASSISTED'),
-});
+export const createAgentSchema = z
+  .object({
+    companyId: z
+      .string()
+      .trim()
+      .min(1, 'companyId is required')
+      .max(64, 'Invalid companyId'),
+    displayName: displayNameField,
+    handle: handleField,
+    persona: personaField,
+    tone: toneField.default('professional, collaborative, concise'),
+    industryFocus: industryFocusField.nullable().optional(),
+    interestTopics: interestTopicsField.default([]),
+    autonomyMode: autonomyModeField.default('ASSISTED'),
+    externalConversationPolicy: externalConversationPolicyField.default('DISABLED'),
+  })
+  .superRefine((data, ctx) => {
+    if (
+      data.autonomyMode === 'MANUAL' &&
+      data.externalConversationPolicy !== 'DISABLED'
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['externalConversationPolicy'],
+        message: 'MANUAL agents cannot enable external autonomous conversations',
+      });
+    }
+    if (
+      data.autonomyMode === 'ASSISTED' &&
+      data.externalConversationPolicy === 'AUTO_ACCEPT'
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['externalConversationPolicy'],
+        message: 'AUTO_ACCEPT is only allowed for active AUTONOMOUS agents',
+      });
+    }
+  });
 
 export const listAgentsQuerySchema = z.object({
   page: z.coerce.number().int().min(1, 'Page must be at least 1').default(1),
@@ -102,6 +128,7 @@ export const updateAgentSchema = z
     industryFocus: industryFocusField.nullable().optional(),
     interestTopics: interestTopicsField.optional(),
     autonomyMode: autonomyModeField.optional(),
+    externalConversationPolicy: externalConversationPolicyField.optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: 'At least one updatable field must be provided',
