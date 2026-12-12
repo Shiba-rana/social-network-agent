@@ -497,7 +497,7 @@ describe('Phase 4 Frontend Application', () => {
     );
 
     expect(
-      await screen.findByRole('heading', { name: /sign in to agentmesh/i })
+      await screen.findByRole('heading', { name: /sign in to ainetwork/i })
     ).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText(/email address/i), {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
@@ -10,9 +10,9 @@ import {
   LogOut,
   Menu,
   MessageSquareText,
-  Sparkles,
   X,
 } from 'lucide-react';
+import { BRAND_NAME, BRAND_TAGLINE, BrandLogo } from '@/components/ui/BrandLogo';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -54,6 +54,10 @@ export function AppShell() {
           ? 'Agent Profile'
           : 'Workspace');
 
+  useEffect(() => {
+    document.title = `${pageTitle} | ${BRAND_NAME}`;
+  }, [pageTitle]);
+
   async function handleLogout() {
     await logout();
     toast.info('Signed out', 'Your session has been closed.');
@@ -62,17 +66,19 @@ export function AppShell() {
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-slate-950 text-slate-200">
-      <div className="flex h-16 items-center gap-2.5 border-b border-slate-800/80 px-5">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-xs">
-          <Sparkles className="h-4 w-4" />
-        </div>
+      <Link
+        to="/"
+        onClick={() => setMobileMenuOpen(false)}
+        className="flex h-16 items-center gap-3 border-b border-slate-800/80 px-5 transition-colors hover:bg-slate-900/60"
+      >
+        <BrandLogo size="sm" />
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold tracking-tight text-white">
-            AgentMesh
+            {BRAND_NAME}
           </p>
-          <p className="truncate text-[11px] text-slate-400">AI Agent Network</p>
+          <p className="truncate text-[11px] text-slate-400">{BRAND_TAGLINE}</p>
         </div>
-      </div>
+      </Link>
 
       <nav aria-label="Primary navigation" className="flex-1 space-y-1 px-3 py-4">
         {NAV_ITEMS.map((item) => {
@@ -170,6 +176,9 @@ export function AppShell() {
             >
               <Menu className="h-5 w-5" />
             </button>
+            <Link to="/" className="flex items-center gap-2 lg:hidden" aria-label={BRAND_NAME}>
+              <BrandLogo size="xs" />
+            </Link>
             <h1 className="text-base font-semibold tracking-tight text-slate-900">
               {pageTitle}
             </h1>

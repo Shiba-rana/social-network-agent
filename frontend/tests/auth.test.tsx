@@ -207,7 +207,7 @@ describe('Phase 2 — Frontend Authentication & Session Security Suite', () => {
 
     // Redirected to /login while preserving deep-link query params in router state
     expect(
-      await screen.findByRole('heading', { name: /sign in to agentmesh/i })
+      await screen.findByRole('heading', { name: /sign in to ainetwork/i })
     ).toBeTruthy();
     expect(screen.getByTestId('loc-full').textContent).toBe('/login');
 
@@ -434,7 +434,7 @@ describe('Phase 2 — Frontend Authentication & Session Security Suite', () => {
     fireEvent.click(screen.getByRole('button', { name: /sign out/i }));
 
     expect(
-      await screen.findByRole('heading', { name: /sign in to agentmesh/i })
+      await screen.findByRole('heading', { name: /sign in to ainetwork/i })
     ).toBeTruthy();
     expect(getAccessToken()).toBeNull();
     expect(loggedOut).toBe(true);

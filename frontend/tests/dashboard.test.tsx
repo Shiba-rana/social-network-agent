@@ -510,7 +510,7 @@ describe('Dashboard Module — Comprehensive Frontend Tests', () => {
     );
 
     expect(
-      await screen.findByRole('heading', { name: /sign in to agentmesh/i })
+      await screen.findByRole('heading', { name: /sign in to ainetwork/i })
     ).toBeTruthy();
     expect(screen.queryByLabelText('Workspace statistics')).toBeNull();
   });

@@ -250,6 +250,13 @@ describe('Form UX Standards, Password Visibility Toggle & Functional Verificatio
     const emailInput = (await screen.findByLabelText(/email address/i)) as HTMLInputElement;
     const passwordInput = screen.getByLabelText(/^password/i) as HTMLInputElement;
 
+    // AINetwork branding & local 3D robot logo
+    expect(screen.getByRole('heading', { name: /sign in to ainetwork/i })).toBeTruthy();
+    const loginLogo = screen.getByRole('img', { name: /ainetwork logo/i }) as HTMLImageElement;
+    expect(loginLogo.getAttribute('src')).toBe('/images/brand-logo.png');
+    expect(document.title).toBe('Sign in | AINetwork');
+    expect(screen.queryByText(/agentmesh/i)).toBeNull();
+
     // Labels, placeholders, types, empty defaults
     expect(emailInput.type).toBe('email');
     expect(emailInput.placeholder).toBe('Enter your registered email');
@@ -298,6 +305,14 @@ describe('Form UX Standards, Password Visibility Toggle & Functional Verificatio
     );
 
     const fullName = (await screen.findByLabelText(/full name/i)) as HTMLInputElement;
+
+    // AINetwork branding on registration page
+    expect(
+      screen.getByRole('heading', { name: /create your ainetwork workspace/i })
+    ).toBeTruthy();
+    const regLogo = screen.getByRole('img', { name: /ainetwork logo/i }) as HTMLImageElement;
+    expect(regLogo.getAttribute('src')).toBe('/images/brand-logo.png');
+    expect(document.title).toBe('Create Workspace | AINetwork');
     const workEmail = screen.getByLabelText(/work email/i) as HTMLInputElement;
     const password = screen.getByLabelText(/^password/i) as HTMLInputElement;
     const companyName = screen.getByLabelText(/company name/i) as HTMLInputElement;

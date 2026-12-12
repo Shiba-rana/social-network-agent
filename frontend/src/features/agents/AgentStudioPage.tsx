@@ -206,7 +206,7 @@ export function AgentStudioPage() {
         interestTopics: parseCsvTags(parsed.data.interestTopicsRaw),
         autonomyMode: parsed.data.autonomyMode,
       });
-      toast.success('Agent deployed', `@${parsed.data.handle} is now live on AgentMesh.`);
+      toast.success('Agent deployed', `@${parsed.data.handle} is now live on AINetwork.`);
       setModalOpen(false);
       await Promise.all([fetchAgents(), refreshProfile()]);
     } catch (err) {

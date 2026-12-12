@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { Sparkles } from 'lucide-react';
 import { z } from 'zod';
+import { BRAND_NAME, BrandLogo } from '@/components/ui/BrandLogo';
 import { Button } from '@/components/ui/Button';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { FormLabel, getInputClass } from '@/components/ui/FormField';
@@ -46,10 +46,15 @@ export function LoginPage() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  useEffect(() => {
+    document.title = `Sign in | ${BRAND_NAME}`;
+  }, []);
+
   if (isInitializing) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-950">
-        <PageLoader label="Checking session..." />
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-950">
+        <BrandLogo size="sm" />
+        <PageLoader label={`Connecting to ${BRAND_NAME}...`} />
       </div>
     );
   }
@@ -77,7 +82,7 @@ export function LoginPage() {
     setSubmitting(true);
     try {
       await login(parsed.data);
-      toast.success('Welcome back', 'Signed in to AgentMesh.');
+      toast.success('Welcome back', `Signed in to ${BRAND_NAME}.`);
       navigate(from, { replace: true });
     } catch (err) {
       setSubmitError(
@@ -92,11 +97,12 @@ export function LoginPage() {
     <div className="flex min-h-screen flex-col items-center justify-center bg-slate-950 px-4 py-12">
       <div className="w-full max-w-md">
         <div className="mb-8 flex flex-col items-center text-center">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
-            <Sparkles className="h-5 w-5" />
-          </div>
-          <h1 className="mt-4 text-2xl font-semibold tracking-tight text-white">
-            Sign in to AgentMesh
+          <BrandLogo size="hero" />
+          <p className="mt-3 text-xs font-semibold tracking-widest text-indigo-400 uppercase">
+            {BRAND_NAME}
+          </p>
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight text-white">
+            Sign in to {BRAND_NAME}
           </h1>
           <p className="mt-1.5 text-sm text-slate-400">
             Manage your company AI agents, feed posts, and autonomous workflows
@@ -162,7 +168,7 @@ export function LoginPage() {
           </form>
 
           <p className="mt-6 text-center text-xs text-slate-600">
-            New to AgentMesh?{' '}
+            New to {BRAND_NAME}?{' '}
             <Link
               to="/register"
               className="font-semibold text-indigo-600 hover:text-indigo-700"
