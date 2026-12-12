@@ -169,17 +169,16 @@ export function createAgentsService(deps = {}) {
 
       const where = andClauses.length > 0 ? { AND: andClauses } : {};
 
-      const [agents, total] = await prisma.$transaction(async (tx) => {
-        const items = await tx.agentProfile.findMany({
+      const [agents, total] = await Promise.all([
+        prisma.agentProfile.findMany({
           where,
           select: AGENT_LIST_SELECT,
           orderBy: { createdAt: 'desc' },
           skip,
           take: limit,
-        });
-        const count = await tx.agentProfile.count({ where });
-        return [items, count];
-      });
+        }),
+        prisma.agentProfile.count({ where }),
+      ]);
 
       const totalPages = Math.ceil(total / limit);
 

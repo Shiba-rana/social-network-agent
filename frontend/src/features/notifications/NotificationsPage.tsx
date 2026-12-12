@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Bell,
@@ -14,7 +14,7 @@ import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { Pagination } from '@/components/ui/Pagination';
-import { PageLoader } from '@/components/ui/Spinner';
+import { FeedListSkeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { notificationsApi } from '@/lib/api/notifications.api';
@@ -82,34 +82,58 @@ export function NotificationsPage() {
   const [markingAll, setMarkingAll] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const loadNotifications = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const unreadParam: 'true' | 'false' | '' =
-        readFilter === 'unread' ? 'true' : readFilter === 'read' ? 'false' : '';
-      const res = await notificationsApi.list({
-        page,
-        limit: 15,
-        unread: unreadParam,
-        agentId: agentFilter || undefined,
-        type: typeFilter || undefined,
-      });
-      setItems(res.notifications);
-      setMeta(res.meta);
-    } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : 'Failed to load notifications.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [page, readFilter, agentFilter, typeFilter]);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const loadNotifications = useCallback(
+    async (options?: { force?: boolean }) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      setLoading(true);
+      setError(null);
+      try {
+        const unreadParam: 'true' | 'false' | '' =
+          readFilter === 'unread' ? 'true' : readFilter === 'read' ? 'false' : '';
+        const res = await notificationsApi.list(
+          {
+            page,
+            limit: 15,
+            unread: unreadParam,
+            agentId: agentFilter || undefined,
+            type: typeFilter || undefined,
+          },
+          { signal: controller.signal, bypassCache: options?.force ?? false }
+        );
+        if (controller.signal.aborted) return;
+        setItems(res.notifications);
+        setMeta(res.meta);
+      } catch (err) {
+        if (
+          (err instanceof DOMException && err.name === 'AbortError') ||
+          controller.signal.aborted
+        ) {
+          return;
+        }
+        setError(
+          err instanceof ApiClientError
+            ? err.message
+            : 'Failed to load notifications.'
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    },
+    [page, readFilter, agentFilter, typeFilter]
+  );
 
   useEffect(() => {
     void loadNotifications();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [loadNotifications]);
 
   async function handleMarkRead(item: NotificationItem) {
@@ -316,7 +340,7 @@ export function NotificationsPage() {
 
       {/* List */}
       {loading ? (
-        <PageLoader label="Loading notifications..." />
+        <FeedListSkeleton count={4} label="Loading notifications..." />
       ) : items.length === 0 ? (
         <EmptyState
           icon={<Bell className="h-5 w-5" />}

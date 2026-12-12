@@ -11,7 +11,7 @@ export interface DashboardOverviewParams {
 export const dashboardApi = {
   async getOverview(
     params?: DashboardOverviewParams,
-    options?: { signal?: AbortSignal }
+    options?: { signal?: AbortSignal; bypassCache?: boolean }
   ): Promise<DashboardOverviewResponse> {
     const res = await apiRequest<DashboardOverviewResponse>('/dashboard/overview', {
       query: params
@@ -23,6 +23,7 @@ export const dashboardApi = {
           }
         : undefined,
       signal: options?.signal,
+      bypassCache: options?.bypassCache,
     });
     return res.data;
   },

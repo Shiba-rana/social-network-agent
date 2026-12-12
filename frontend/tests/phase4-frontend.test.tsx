@@ -511,7 +511,7 @@ describe('Phase 4 Frontend Application', () => {
     expect(
       await screen.findByText(/welcome back, ada lovelace/i)
     ).toBeTruthy();
-    expect(screen.getByText(/helios cloud systems/i)).toBeTruthy();
+    expect(await screen.findByText(/helios cloud systems/i)).toBeTruthy();
   });
 
   it('lists and creates companies on the Company Management page', async () => {

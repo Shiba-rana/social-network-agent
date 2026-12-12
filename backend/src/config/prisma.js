@@ -48,18 +48,15 @@ export async function checkDatabaseHealth(timeoutMs = 2000) {
   });
 
   try {
-    await Promise.race([prisma.$queryRaw`SELECT 1`, timeoutPromise]);
-
-    let pgvectorEnabled = false;
-    try {
-      const extensions = await Promise.race([
-        prisma.$queryRaw`SELECT extname FROM pg_extension WHERE extname = 'vector'`,
-        timeoutPromise,
-      ]);
-      pgvectorEnabled = Array.isArray(extensions) && extensions.length > 0;
-    } catch {
-      pgvectorEnabled = false;
-    }
+    const rows = await Promise.race([
+      prisma.$queryRaw`
+        SELECT
+          1 AS ok,
+          EXISTS(SELECT 1 FROM pg_extension WHERE extname = 'vector') AS "pgvectorEnabled"
+      `,
+      timeoutPromise,
+    ]);
+    const pgvectorEnabled = Boolean(Array.isArray(rows) && rows[0]?.pgvectorEnabled);
 
     return {
       status: 'connected',

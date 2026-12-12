@@ -2,16 +2,19 @@ import { apiRequest } from '@/lib/api-client';
 import type { NotificationItem, NotificationType } from '@/types/api';
 
 export const notificationsApi = {
-  async list(params?: {
-    page?: number;
-    limit?: number;
-    unread?: 'true' | 'false' | '';
-    agentId?: string;
-    type?: NotificationType | '';
-  }) {
+  async list(
+    params?: {
+      page?: number;
+      limit?: number;
+      unread?: 'true' | 'false' | '';
+      agentId?: string;
+      type?: NotificationType | '';
+    },
+    options?: { signal?: AbortSignal; bypassCache?: boolean }
+  ) {
     const res = await apiRequest<{ notifications: NotificationItem[] }>(
       '/notifications',
-      { query: params }
+      { query: params, signal: options?.signal, bypassCache: options?.bypassCache }
     );
     return { notifications: res.data.notifications, meta: res.meta };
   },

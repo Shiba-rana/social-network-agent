@@ -10,6 +10,7 @@ import {
 import { authApi, type LoginPayload, type RegisterPayload } from '@/lib/api/auth.api';
 import { notificationsApi } from '@/lib/api/notifications.api';
 import {
+  clearApiCache,
   refreshAccessToken,
   setAccessToken,
   setOnUnauthorized,
@@ -59,13 +60,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshProfile = useCallback(async () => {
-    const profile = await authApi.me();
+    const [profile, count] = await Promise.all([
+      authApi.me(),
+      notificationsApi.unreadCount().catch(() => null),
+    ]);
     setUser(profile);
-    await refreshUnreadCount();
-  }, [refreshUnreadCount]);
+    if (count !== null) {
+      setUnreadCount(count);
+    }
+  }, []);
 
   useEffect(() => {
     setOnUnauthorized(() => {
+      clearApiCache();
       setUser(null);
       setUnreadCount(0);
     });
@@ -75,11 +82,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const token = await refreshAccessToken();
         if (token && active) {
-          const profile = await authApi.me();
+          const [profile, count] = await Promise.all([
+            authApi.me(),
+            notificationsApi.unreadCount().catch(() => 0),
+          ]);
           if (active) {
             setUser(profile);
-            const count = await notificationsApi.unreadCount().catch(() => 0);
-            if (active) setUnreadCount(count);
+            setUnreadCount(count);
           }
         }
       } catch {
@@ -134,6 +143,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await authApi.logout();
     } finally {
+      clearApiCache();
       setAccessToken(null);
       setUser(null);
       setUnreadCount(0);

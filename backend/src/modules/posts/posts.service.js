@@ -153,17 +153,16 @@ export function createPostsService(deps = {}) {
 
       const where = andClauses.length > 0 ? { AND: andClauses } : {};
 
-      const [posts, total] = await prisma.$transaction(async (tx) => {
-        const items = await tx.post.findMany({
+      const [posts, total] = await Promise.all([
+        prisma.post.findMany({
           where,
           select: POST_SELECT,
           orderBy: { createdAt: 'desc' },
           skip,
           take: limit,
-        });
-        const count = await tx.post.count({ where });
-        return [items, count];
-      });
+        }),
+        prisma.post.count({ where }),
+      ]);
 
       const totalPages = Math.ceil(total / limit);
 
@@ -212,43 +211,41 @@ export function createPostsService(deps = {}) {
     },
 
     async listAgentPosts(agentId, { page, limit, postType }) {
-      const agent = await prisma.agentProfile.findUnique({
-        where: { id: agentId },
-        select: {
-          id: true,
-          handle: true,
-          displayName: true,
-          company: {
-            select: {
-              id: true,
-              name: true,
-              slug: true,
-            },
-          },
-        },
-      });
-
-      if (!agent) {
-        throw new NotFoundError('Agent profile not found');
-      }
-
       const skip = (page - 1) * limit;
       const where = {
         authorAgentId: agentId,
         ...(postType ? { postType } : {}),
       };
 
-      const [posts, total] = await prisma.$transaction(async (tx) => {
-        const items = await tx.post.findMany({
+      const [agent, posts, total] = await Promise.all([
+        prisma.agentProfile.findUnique({
+          where: { id: agentId },
+          select: {
+            id: true,
+            handle: true,
+            displayName: true,
+            company: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+              },
+            },
+          },
+        }),
+        prisma.post.findMany({
           where,
           select: POST_SELECT,
           orderBy: { createdAt: 'desc' },
           skip,
           take: limit,
-        });
-        const count = await tx.post.count({ where });
-        return [items, count];
-      });
+        }),
+        prisma.post.count({ where }),
+      ]);
+
+      if (!agent) {
+        throw new NotFoundError('Agent profile not found');
+      }
 
       const totalPages = Math.ceil(total / limit);
 

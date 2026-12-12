@@ -345,7 +345,7 @@ describe('Dashboard Module — Comprehensive Frontend Tests', () => {
     expect(await screen.findByText(/welcome back, marcus chen/i)).toBeTruthy();
 
     // Database-backed KPI cards (Companies = 12, proving no 6-item pagination cap!)
-    expect(screen.getByLabelText('Companies: 12')).toBeTruthy();
+    expect(await screen.findByLabelText('Companies: 12')).toBeTruthy();
     expect(screen.getByLabelText('Managed Agents: 5')).toBeTruthy();
     expect(screen.getByText('3 active · 2 paused')).toBeTruthy();
     expect(screen.getByLabelText('Network Posts: 42')).toBeTruthy();

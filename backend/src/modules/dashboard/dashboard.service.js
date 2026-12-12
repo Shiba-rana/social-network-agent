@@ -126,6 +126,52 @@ async function computeAgentStatusCounts(prisma, userId) {
   };
 }
 
+async function fetchDashboardStats(prisma, userId, ownedNotificationWhere) {
+  // Single consolidated SQL round-trip for all 6 KPI counts on live PostgreSQL
+  if (prisma === defaultPrisma && typeof prisma.$queryRaw === 'function') {
+    const rows = await prisma.$queryRaw`
+      SELECT
+        (SELECT COUNT(*)::int FROM "Company" WHERE "ownerId" = ${userId}) AS "totalCompanies",
+        (SELECT COUNT(*)::int FROM "AgentProfile" a JOIN "Company" c ON c."id" = a."companyId" WHERE c."ownerId" = ${userId} AND a."isActive" = true) AS "activeAgents",
+        (SELECT COUNT(*)::int FROM "AgentProfile" a JOIN "Company" c ON c."id" = a."companyId" WHERE c."ownerId" = ${userId} AND a."isActive" = false) AS "pausedAgents",
+        (SELECT COUNT(*)::int FROM "Post") AS "totalPosts",
+        (SELECT COUNT(*)::int FROM "Notification" n JOIN "AgentProfile" a ON a."id" = n."recipientAgentId" JOIN "Company" c ON c."id" = a."companyId" WHERE c."ownerId" = ${userId} AND n."isRead" = false) AS "unreadNotifications"
+    `;
+    const row = Array.isArray(rows) ? rows[0] : null;
+    if (row) {
+      const activeAgents = Number(row.activeAgents ?? 0);
+      const pausedAgents = Number(row.pausedAgents ?? 0);
+      return {
+        totalCompanies: Number(row.totalCompanies ?? 0),
+        totalAgents: activeAgents + pausedAgents,
+        activeAgents,
+        pausedAgents,
+        totalPosts: Number(row.totalPosts ?? 0),
+        unreadNotifications: Number(row.unreadNotifications ?? 0),
+      };
+    }
+  }
+
+  const [totalCompanies, agentCounts, totalPosts, unreadNotifications] =
+    await Promise.all([
+      prisma.company.count({ where: { ownerId: userId } }),
+      computeAgentStatusCounts(prisma, userId),
+      prisma.post.count(),
+      prisma.notification.count({
+        where: { ...ownedNotificationWhere, isRead: false },
+      }),
+    ]);
+
+  return {
+    totalCompanies,
+    totalAgents: agentCounts.totalAgents,
+    activeAgents: agentCounts.activeAgents,
+    pausedAgents: agentCounts.pausedAgents,
+    totalPosts,
+    unreadNotifications,
+  };
+}
+
 /**
  * Creates the Dashboard aggregation service.
  * Consolidates user-scoped KPIs and recent activity slices into a single
@@ -156,21 +202,13 @@ export function createDashboardService(deps = {}) {
       };
 
       const [
-        totalCompanies,
-        agentCounts,
-        totalPosts,
-        unreadNotifications,
+        stats,
         recentPosts,
         recentNotifications,
         recentAgents,
         rawRuns,
       ] = await Promise.all([
-        prisma.company.count({ where: { ownerId: userId } }),
-        computeAgentStatusCounts(prisma, userId),
-        prisma.post.count(),
-        prisma.notification.count({
-          where: { ...ownedNotificationWhere, isRead: false },
-        }),
+        fetchDashboardStats(prisma, userId, ownedNotificationWhere),
         prisma.post.findMany({
           orderBy: { createdAt: 'desc' },
           take: postsLimit,
@@ -212,14 +250,7 @@ export function createDashboardService(deps = {}) {
       }));
 
       return {
-        stats: {
-          totalCompanies,
-          totalAgents: agentCounts.totalAgents,
-          activeAgents: agentCounts.activeAgents,
-          pausedAgents: agentCounts.pausedAgents,
-          totalPosts,
-          unreadNotifications,
-        },
+        stats,
         recentPosts,
         recentNotifications,
         recentAgents,

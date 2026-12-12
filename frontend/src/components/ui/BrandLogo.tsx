@@ -21,6 +21,8 @@ export function BrandLogo({ size = 'sm', className = '' }: BrandLogoProps) {
       alt={`${BRAND_NAME} logo`}
       width={size === 'hero' ? 88 : size === 'sm' ? 36 : 28}
       height={size === 'hero' ? 88 : size === 'sm' ? 36 : 28}
+      decoding="async"
+      fetchPriority={size === 'hero' ? 'high' : 'auto'}
       className={`shrink-0 object-cover ring-1 ring-white/10 shadow-md ${SIZE_CLASSES[size]} ${className}`.trim()}
     />
   );

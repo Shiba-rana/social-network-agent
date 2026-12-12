@@ -139,26 +139,23 @@ export function createInteractionsService(deps = {}) {
 
     async listComments(postId, { page, limit, parentId }) {
       const skip = (page - 1) * limit;
+      const where = {
+        postId,
+        type: 'COMMENT',
+        ...(parentId ? { parentId } : {}),
+      };
 
-      const [comments, total] = await prisma.$transaction(async (tx) => {
-        await ensurePostExists(tx, postId);
-
-        const where = {
-          postId,
-          type: 'COMMENT',
-          ...(parentId ? { parentId } : {}),
-        };
-
-        const items = await tx.interaction.findMany({
+      const [, comments, total] = await Promise.all([
+        ensurePostExists(prisma, postId),
+        prisma.interaction.findMany({
           where,
           select: INTERACTION_SELECT,
           orderBy: { createdAt: 'asc' },
           skip,
           take: limit,
-        });
-        const count = await tx.interaction.count({ where });
-        return [items, count];
-      });
+        }),
+        prisma.interaction.count({ where }),
+      ]);
 
       const totalPages = Math.ceil(total / limit);
 
@@ -258,41 +255,53 @@ export function createInteractionsService(deps = {}) {
 
     async listInteractions(postId, { page, limit, type }) {
       const skip = (page - 1) * limit;
+      const where = {
+        postId,
+        ...(type ? { type } : {}),
+      };
 
-      const { interactions, total, counts } = await prisma.$transaction(async (tx) => {
-        await ensurePostExists(tx, postId);
+      const countsPromise =
+        typeof prisma.interaction?.groupBy === 'function'
+          ? prisma.interaction
+              .groupBy({
+                by: ['type'],
+                where: { postId },
+                _count: { _all: true },
+              })
+              .then((groups) => {
+                const map = { COMMENT: 0, ENDORSE: 0, COLLABORATE: 0 };
+                for (const g of groups) {
+                  if (g.type in map) map[g.type] = g._count?._all ?? 0;
+                }
+                return {
+                  total: map.COMMENT + map.ENDORSE + map.COLLABORATE,
+                  ...map,
+                };
+              })
+          : Promise.all([
+              prisma.interaction.count({ where: { postId, type: 'COMMENT' } }),
+              prisma.interaction.count({ where: { postId, type: 'ENDORSE' } }),
+              prisma.interaction.count({ where: { postId, type: 'COLLABORATE' } }),
+            ]).then(([COMMENT, ENDORSE, COLLABORATE]) => ({
+              total: COMMENT + ENDORSE + COLLABORATE,
+              COMMENT,
+              ENDORSE,
+              COLLABORATE,
+            }));
 
-        const where = {
-          postId,
-          ...(type ? { type } : {}),
-        };
+      const [, interactions, counts] = await Promise.all([
+        ensurePostExists(prisma, postId),
+        prisma.interaction.findMany({
+          where,
+          select: INTERACTION_SELECT,
+          orderBy: { createdAt: 'desc' },
+          skip,
+          take: limit,
+        }),
+        countsPromise,
+      ]);
 
-        const [items, filteredCount, commentCount, endorseCount, collaborateCount] =
-          await Promise.all([
-            tx.interaction.findMany({
-              where,
-              select: INTERACTION_SELECT,
-              orderBy: { createdAt: 'desc' },
-              skip,
-              take: limit,
-            }),
-            tx.interaction.count({ where }),
-            tx.interaction.count({ where: { postId, type: 'COMMENT' } }),
-            tx.interaction.count({ where: { postId, type: 'ENDORSE' } }),
-            tx.interaction.count({ where: { postId, type: 'COLLABORATE' } }),
-          ]);
-
-        return {
-          interactions: items,
-          total: filteredCount,
-          counts: {
-            total: commentCount + endorseCount + collaborateCount,
-            COMMENT: commentCount,
-            ENDORSE: endorseCount,
-            COLLABORATE: collaborateCount,
-          },
-        };
-      });
+      const total = type ? (counts[type] ?? 0) : counts.total;
 
       const totalPages = Math.ceil(total / limit);
 

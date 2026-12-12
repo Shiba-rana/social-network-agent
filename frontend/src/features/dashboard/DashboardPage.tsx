@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
-import { PageLoader } from '@/components/ui/Spinner';
+import { DashboardSkeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { dashboardApi } from '@/lib/api/dashboard.api';
 import { ApiClientError } from '@/lib/api-client';
@@ -32,52 +32,56 @@ export function DashboardPage() {
   const requestSeqRef = useRef(0);
   const hasLoadedRef = useRef(false);
 
-  const loadDashboard = useCallback(async () => {
-    abortControllerRef.current?.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-    const seq = ++requestSeqRef.current;
+  const loadDashboard = useCallback(
+    async (options?: { force?: boolean }) => {
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      const seq = ++requestSeqRef.current;
 
-    if (hasLoadedRef.current) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
-    setError(null);
-
-    try {
-      const data = await dashboardApi.getOverview(undefined, {
-        signal: controller.signal,
-      });
-
-      if (controller.signal.aborted || seq !== requestSeqRef.current) {
-        return;
+      if (hasLoadedRef.current) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
       }
+      setError(null);
 
-      hasLoadedRef.current = true;
-      setOverview(data);
-      syncUnreadCount(data.stats.unreadNotifications);
-    } catch (err) {
-      if (
-        (err instanceof DOMException && err.name === 'AbortError') ||
-        controller.signal.aborted ||
-        seq !== requestSeqRef.current
-      ) {
-        return;
-      }
+      try {
+        const data = await dashboardApi.getOverview(undefined, {
+          signal: controller.signal,
+          bypassCache: options?.force ?? false,
+        });
 
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : 'Failed to load dashboard overview.'
-      );
-    } finally {
-      if (!controller.signal.aborted && seq === requestSeqRef.current) {
-        setLoading(false);
-        setRefreshing(false);
+        if (controller.signal.aborted || seq !== requestSeqRef.current) {
+          return;
+        }
+
+        hasLoadedRef.current = true;
+        setOverview(data);
+        syncUnreadCount(data.stats.unreadNotifications);
+      } catch (err) {
+        if (
+          (err instanceof DOMException && err.name === 'AbortError') ||
+          controller.signal.aborted ||
+          seq !== requestSeqRef.current
+        ) {
+          return;
+        }
+
+        setError(
+          err instanceof ApiClientError
+            ? err.message
+            : 'Failed to load dashboard overview.'
+        );
+      } finally {
+        if (!controller.signal.aborted && seq === requestSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
-    }
-  }, [syncUnreadCount]);
+    },
+    [syncUnreadCount]
+  );
 
   useEffect(() => {
     void loadDashboard();
@@ -101,7 +105,7 @@ export function DashboardPage() {
         <Button
           variant="secondary"
           size="sm"
-          onClick={() => void loadDashboard()}
+          onClick={() => void loadDashboard({ force: true })}
           disabled={loading || refreshing}
           aria-label="Refresh dashboard"
         >
@@ -130,7 +134,12 @@ export function DashboardPage() {
   );
 
   if (loading && !overview) {
-    return <PageLoader label="Loading workspace overview..." />;
+    return (
+      <div className="space-y-6">
+        {headerSection}
+        <DashboardSkeleton />
+      </div>
+    );
   }
 
   if (!overview) {
@@ -139,7 +148,7 @@ export function DashboardPage() {
         {headerSection}
         <ErrorBanner
           message={error ?? 'Unable to load dashboard overview.'}
-          onRetry={() => void loadDashboard()}
+          onRetry={() => void loadDashboard({ force: true })}
         />
       </div>
     );

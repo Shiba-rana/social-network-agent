@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Bot, ExternalLink } from 'lucide-react';
 import { autonomyTone, Badge } from '@/components/ui/Badge';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
-import { PageLoader } from '@/components/ui/Spinner';
+import { DetailPageSkeleton } from '@/components/ui/Skeleton';
 import { companiesApi } from '@/lib/api/companies.api';
 import { ApiClientError } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
@@ -17,29 +17,47 @@ export function CompanyDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const abortRef = useRef<AbortController | null>(null);
+
   const loadCompany = useCallback(async () => {
     if (!id) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     setError(null);
     try {
-      const data = await companiesApi.getById(id);
+      const data = await companiesApi.getById(id, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       setCompany(data);
     } catch (err) {
+      if (
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
       setError(
         err instanceof ApiClientError
           ? err.message
           : 'Failed to load company details.'
       );
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, [id]);
 
   useEffect(() => {
     void loadCompany();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [loadCompany]);
 
-  if (loading) return <PageLoader label="Loading company details..." />;
+  if (loading) return <DetailPageSkeleton label="Loading company details..." />;
   if (error) return <ErrorBanner message={error} onRetry={loadCompany} />;
   if (!company) return null;
 

@@ -87,17 +87,16 @@ export function createCompaniesService(deps = {}) {
           : {}),
       };
 
-      const [companies, total] = await prisma.$transaction(async (tx) => {
-        const items = await tx.company.findMany({
+      const [companies, total] = await Promise.all([
+        prisma.company.findMany({
           where,
           select: COMPANY_LIST_SELECT,
           orderBy: { createdAt: 'desc' },
           skip,
           take: limit,
-        });
-        const count = await tx.company.count({ where });
-        return [items, count];
-      });
+        }),
+        prisma.company.count({ where }),
+      ]);
 
       const totalPages = Math.ceil(total / limit);
 

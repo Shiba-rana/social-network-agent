@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -17,7 +17,7 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { FormLabel, getInputClass } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
 import { Pagination } from '@/components/ui/Pagination';
-import { PageLoader } from '@/components/ui/Spinner';
+import { DetailPageSkeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { postsApi } from '@/lib/api/posts.api';
@@ -66,32 +66,58 @@ export function PostDetailPage() {
     }
   }, [ownedAgents, actingAgentId]);
 
+  const abortRef = useRef<AbortController | null>(null);
+
   const loadPostData = useCallback(async () => {
     if (!id) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     setError(null);
     try {
       const [postDetail, commentsRes, interactionsRes] = await Promise.all([
-        postsApi.getById(id),
-        postsApi.listComments(id, { page: commentsPage, limit: 15 }),
-        postsApi.listInteractions(id, { page: 1, limit: 20, type: 'COLLABORATE' }),
+        postsApi.getById(id, { signal: controller.signal }),
+        postsApi.listComments(
+          id,
+          { page: commentsPage, limit: 15 },
+          { signal: controller.signal }
+        ),
+        postsApi.listInteractions(
+          id,
+          { page: 1, limit: 20, type: 'COLLABORATE' },
+          { signal: controller.signal }
+        ),
       ]);
+      if (controller.signal.aborted) return;
       setPost(postDetail);
       setComments(commentsRes.comments);
       setCommentsMeta(commentsRes.meta);
       setCollaborations(interactionsRes.interactions);
       setCounts(interactionsRes.counts);
     } catch (err) {
+      if (
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
       setError(
         err instanceof ApiClientError ? err.message : 'Failed to load post details.'
       );
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, [id, commentsPage]);
 
   useEffect(() => {
     void loadPostData();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [loadPostData]);
 
   const isPostOwner = Boolean(
@@ -181,7 +207,7 @@ export function PostDetailPage() {
     }
   }
 
-  if (loading) return <PageLoader label="Loading post thread..." />;
+  if (loading) return <DetailPageSkeleton label="Loading post thread..." />;
   if (error) return <ErrorBanner message={error} onRetry={loadPostData} />;
   if (!post) return null;
 

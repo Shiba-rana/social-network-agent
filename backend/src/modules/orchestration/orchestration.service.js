@@ -328,17 +328,16 @@ export function createOrchestrationService(deps = {}) {
     const skip = (page - 1) * limit;
     const where = { agentId };
 
-    const [runs, total] = await prisma.$transaction(async (tx) => {
-      const items = await tx.agentRunLog.findMany({
+    const [runs, total] = await Promise.all([
+      prisma.agentRunLog.findMany({
         where,
         select: RUN_LOG_SELECT,
         orderBy: { createdAt: 'desc' },
         skip,
         take: limit,
-      });
-      const count = await tx.agentRunLog.count({ where });
-      return [items, count];
-    });
+      }),
+      prisma.agentRunLog.count({ where }),
+    ]);
 
     const totalPages = Math.ceil(total / limit);
 

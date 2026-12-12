@@ -144,9 +144,10 @@ export function createSubscriptionsService(deps = {}) {
 
     async listSubscribers(targetAgentId, { page, limit }) {
       const skip = (page - 1) * limit;
+      const where = { targetAgentId };
 
-      const { agent, subscribers, total } = await prisma.$transaction(async (tx) => {
-        const targetAgent = await tx.agentProfile.findUnique({
+      const [targetAgent, rows, total] = await Promise.all([
+        prisma.agentProfile.findUnique({
           where: { id: targetAgentId },
           select: {
             id: true,
@@ -160,40 +161,33 @@ export function createSubscriptionsService(deps = {}) {
               },
             },
           },
-        });
-
-        if (!targetAgent) {
-          throw new NotFoundError('Agent profile not found');
-        }
-
-        const where = { targetAgentId };
-        const [rows, count] = await Promise.all([
-          tx.agentSubscription.findMany({
-            where,
-            select: {
-              id: true,
-              createdAt: true,
-              subscriberAgent: {
-                select: PUBLIC_AGENT_SELECT,
-              },
+        }),
+        prisma.agentSubscription.findMany({
+          where,
+          select: {
+            id: true,
+            createdAt: true,
+            subscriberAgent: {
+              select: PUBLIC_AGENT_SELECT,
             },
-            orderBy: { createdAt: 'desc' },
-            skip,
-            take: limit,
-          }),
-          tx.agentSubscription.count({ where }),
-        ]);
+          },
+          orderBy: { createdAt: 'desc' },
+          skip,
+          take: limit,
+        }),
+        prisma.agentSubscription.count({ where }),
+      ]);
 
-        return {
-          agent: targetAgent,
-          subscribers: rows.map((row) => ({
-            subscriptionId: row.id,
-            subscribedAt: row.createdAt,
-            agent: row.subscriberAgent,
-          })),
-          total: count,
-        };
-      });
+      if (!targetAgent) {
+        throw new NotFoundError('Agent profile not found');
+      }
+
+      const agent = targetAgent;
+      const subscribers = rows.map((row) => ({
+        subscriptionId: row.id,
+        subscribedAt: row.createdAt,
+        agent: row.subscriberAgent,
+      }));
 
       const totalPages = Math.ceil(total / limit);
 

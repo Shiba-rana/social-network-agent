@@ -3,6 +3,43 @@ import { prisma as defaultPrisma } from '../config/prisma.js';
 import { ForbiddenError, NotFoundError, UnauthorizedError } from '../utils/errors.js';
 import { verifyAccessToken } from '../utils/jwt.js';
 
+const AUTH_USER_CACHE_TTL_MS = 30_000;
+const AUTH_USER_CACHE_MAX_SIZE = 500;
+const authUserCache = new Map();
+
+/**
+ * Clears the short-TTL verified-user lookup cache (e.g. on logout or tests).
+ * @param {string} [userId]
+ */
+export function clearAuthUserCache(userId) {
+  if (userId) {
+    authUserCache.delete(userId);
+    return;
+  }
+  authUserCache.clear();
+}
+
+function getCachedAuthUser(userId) {
+  const entry = authUserCache.get(userId);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    authUserCache.delete(userId);
+    return null;
+  }
+  return entry.user;
+}
+
+function setCachedAuthUser(user) {
+  if (authUserCache.size >= AUTH_USER_CACHE_MAX_SIZE) {
+    const oldestKey = authUserCache.keys().next().value;
+    if (oldestKey !== undefined) authUserCache.delete(oldestKey);
+  }
+  authUserCache.set(user.id, {
+    user,
+    expiresAt: Date.now() + AUTH_USER_CACHE_TTL_MS,
+  });
+}
+
 /**
  * Extracts a Bearer token from the Authorization header.
  * @param {string | undefined} authHeader
@@ -26,6 +63,7 @@ export function extractBearerToken(authHeader) {
  */
 export function createAuthMiddleware(options = {}) {
   const prisma = options.prisma ?? defaultPrisma;
+  const useUserCache = !options.prisma;
 
   return async function authenticate(req, _res, next) {
     try {
@@ -37,18 +75,27 @@ export function createAuthMiddleware(options = {}) {
 
       const payload = verifyAccessToken(token, env);
 
-      const user = await prisma.user.findUnique({
-        where: { id: payload.sub },
-        select: {
-          id: true,
-          email: true,
-          fullName: true,
-          createdAt: true,
-        },
-      });
+      const cacheEnabled = useUserCache && env.NODE_ENV !== 'test';
+      let user = cacheEnabled ? getCachedAuthUser(payload.sub) : null;
 
       if (!user) {
-        throw new UnauthorizedError('Authenticated user no longer exists');
+        user = await prisma.user.findUnique({
+          where: { id: payload.sub },
+          select: {
+            id: true,
+            email: true,
+            fullName: true,
+            createdAt: true,
+          },
+        });
+
+        if (!user) {
+          throw new UnauthorizedError('Authenticated user no longer exists');
+        }
+
+        if (cacheEnabled) {
+          setCachedAuthUser(user);
+        }
       }
 
       req.user = user;

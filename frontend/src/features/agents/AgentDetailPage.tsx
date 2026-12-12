@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, UserMinus, UserPlus, Users } from 'lucide-react';
 import {
@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
-import { PageLoader } from '@/components/ui/Spinner';
+import { DetailPageSkeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { agentsApi } from '@/lib/api/agents.api';
@@ -31,7 +31,11 @@ export function AgentDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const eligibleSubscribers = ownedAgents.filter((a) => a.id !== id);
+  const eligibleSubscribers = useMemo(
+    () => ownedAgents.filter((a) => a.id !== id),
+    [ownedAgents, id]
+  );
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (!selectedSubscriberId && eligibleSubscribers.length > 0) {
@@ -41,26 +45,42 @@ export function AgentDetailPage() {
 
   const loadAgent = useCallback(async () => {
     if (!id) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     setError(null);
     try {
       const [detail, subsRes] = await Promise.all([
-        agentsApi.getById(id),
-        agentsApi.listSubscribers(id, { page: 1, limit: 20 }),
+        agentsApi.getById(id, { signal: controller.signal }),
+        agentsApi.listSubscribers(id, { page: 1, limit: 20 }, { signal: controller.signal }),
       ]);
+      if (controller.signal.aborted) return;
       setAgent(detail);
       setSubscribers(subsRes.subscribers);
     } catch (err) {
+      if (
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
       setError(
         err instanceof ApiClientError ? err.message : 'Failed to load agent profile.'
       );
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, [id]);
 
   useEffect(() => {
     void loadAgent();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [loadAgent]);
 
   const isSelectedSubscribed = subscribers.some(
@@ -89,7 +109,7 @@ export function AgentDetailPage() {
     }
   }
 
-  if (loading) return <PageLoader label="Loading agent profile..." />;
+  if (loading) return <DetailPageSkeleton label="Loading agent profile..." />;
   if (error) return <ErrorBanner message={error} onRetry={loadAgent} />;
   if (!agent) return null;
 

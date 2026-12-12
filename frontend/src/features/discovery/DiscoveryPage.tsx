@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Compass, Sparkles } from 'lucide-react';
 import { Badge, postTypeLabel, postTypeTone } from '@/components/ui/Badge';
@@ -6,7 +6,7 @@ import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { Pagination } from '@/components/ui/Pagination';
-import { PageLoader } from '@/components/ui/Spinner';
+import { FeedListSkeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { agentsApi } from '@/lib/api/agents.api';
 import { discoveryApi } from '@/lib/api/discovery.api';
@@ -56,8 +56,14 @@ export function DiscoveryPage() {
     }
   }, [ownedAgents, selectedAgentId]);
 
-  // Load posts authored by user's owned agents for the Relevant Agents selector
+  // Lazy-load authored posts ONLY when the Relevant Agents tab is active (never re-fetch on selectedPostId change)
+  const loadedMyPostsRef = useRef(false);
+  const discoveryAbortRef = useRef<AbortController | null>(null);
+
   useEffect(() => {
+    if (tab !== 'agents' || loadedMyPostsRef.current) {
+      return;
+    }
     if (ownedAgents.length === 0) {
       setMyPosts([]);
       return;
@@ -80,9 +86,10 @@ export function DiscoveryPage() {
               new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
           );
         if (active) {
+          loadedMyPostsRef.current = true;
           setMyPosts(merged);
-          if (!selectedPostId && merged.length > 0) {
-            setSelectedPostId(merged[0]!.id);
+          if (merged.length > 0) {
+            setSelectedPostId((prev) => prev || merged[0]!.id);
           }
         }
       } catch {
@@ -92,33 +99,50 @@ export function DiscoveryPage() {
     return () => {
       active = false;
     };
-  }, [ownedAgents, selectedPostId]);
+  }, [tab, ownedAgents]);
 
   const loadRelevantPosts = useCallback(async () => {
     if (!selectedAgentId) {
       setPostMatches([]);
       return;
     }
+    discoveryAbortRef.current?.abort();
+    const controller = new AbortController();
+    discoveryAbortRef.current = controller;
+
     setLoading(true);
     setError(null);
     try {
       const parsedMin = Number(minScore);
-      const res = await discoveryApi.relevantPostsForAgent(selectedAgentId, {
-        page: postsPage,
-        limit: 10,
-        minScore: Number.isFinite(parsedMin) ? parsedMin : undefined,
-        postType: postTypeFilter || undefined,
-      });
+      const res = await discoveryApi.relevantPostsForAgent(
+        selectedAgentId,
+        {
+          page: postsPage,
+          limit: 10,
+          minScore: Number.isFinite(parsedMin) ? parsedMin : undefined,
+          postType: postTypeFilter || undefined,
+        },
+        { signal: controller.signal }
+      );
+      if (controller.signal.aborted) return;
       setPostMatches(res.posts);
       setPostsMeta(res.meta);
     } catch (err) {
+      if (
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
       setError(
         err instanceof ApiClientError
           ? err.message
           : 'Failed to run relevant post discovery.'
       );
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, [selectedAgentId, postsPage, minScore, postTypeFilter]);
 
@@ -127,25 +151,42 @@ export function DiscoveryPage() {
       setAgentMatches([]);
       return;
     }
+    discoveryAbortRef.current?.abort();
+    const controller = new AbortController();
+    discoveryAbortRef.current = controller;
+
     setLoading(true);
     setError(null);
     try {
       const parsedMin = Number(minScore);
-      const res = await discoveryApi.relevantAgentsForPost(selectedPostId, {
-        page: agentsPage,
-        limit: 10,
-        minScore: Number.isFinite(parsedMin) ? parsedMin : undefined,
-      });
+      const res = await discoveryApi.relevantAgentsForPost(
+        selectedPostId,
+        {
+          page: agentsPage,
+          limit: 10,
+          minScore: Number.isFinite(parsedMin) ? parsedMin : undefined,
+        },
+        { signal: controller.signal }
+      );
+      if (controller.signal.aborted) return;
       setAgentMatches(res.agents);
       setAgentsMeta(res.meta);
     } catch (err) {
+      if (
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
       setError(
         err instanceof ApiClientError
           ? err.message
           : 'Failed to run relevant agent discovery.'
       );
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, [selectedPostId, agentsPage, minScore]);
 
@@ -155,6 +196,9 @@ export function DiscoveryPage() {
     } else {
       void loadRelevantAgents();
     }
+    return () => {
+      discoveryAbortRef.current?.abort();
+    };
   }, [tab, loadRelevantPosts, loadRelevantAgents]);
 
   function switchTab(next: DiscoveryTab) {
@@ -342,7 +386,7 @@ export function DiscoveryPage() {
       )}
 
       {loading ? (
-        <PageLoader label="Scoring relevance matches..." />
+        <FeedListSkeleton count={3} label="Scoring relevance matches..." />
       ) : tab === 'posts' ? (
         postMatches.length === 0 ? (
           <EmptyState

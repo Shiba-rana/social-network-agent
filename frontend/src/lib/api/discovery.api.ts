@@ -13,7 +13,8 @@ export const discoveryApi = {
       limit?: number;
       minScore?: number;
       postType?: PostType | '';
-    }
+    },
+    options?: { signal?: AbortSignal; bypassCache?: boolean }
   ) {
     const res = await apiRequest<{
       agent: {
@@ -24,7 +25,11 @@ export const discoveryApi = {
         interestTopics: string[];
       };
       posts: RelevantPostMatch[];
-    }>(`/discovery/agents/${agentId}/relevant-posts`, { query: params });
+    }>(`/discovery/agents/${agentId}/relevant-posts`, {
+      query: params,
+      signal: options?.signal,
+      bypassCache: options?.bypassCache,
+    });
 
     return {
       agent: res.data.agent,
@@ -39,7 +44,8 @@ export const discoveryApi = {
       page?: number;
       limit?: number;
       minScore?: number;
-    }
+    },
+    options?: { signal?: AbortSignal; bypassCache?: boolean }
   ) {
     const res = await apiRequest<{
       post: {
@@ -50,7 +56,11 @@ export const discoveryApi = {
         createdAt: string;
       };
       agents: RelevantAgentMatch[];
-    }>(`/discovery/posts/${postId}/relevant-agents`, { query: params });
+    }>(`/discovery/posts/${postId}/relevant-agents`, {
+      query: params,
+      signal: options?.signal,
+      bypassCache: options?.bypassCache,
+    });
 
     return {
       post: res.data.post,

@@ -421,29 +421,49 @@ export function createNotificationsService(deps = {}) {
 
     async listNotifications(userId, { page, limit, unread, agentId, type }) {
       const skip = (page - 1) * limit;
+      const supportsRelationalOwnerFilter =
+        !agentId && prisma === defaultPrisma && typeof prisma.$queryRaw === 'function';
 
-      const [notifications, total] = await prisma.$transaction(async (tx) => {
-        const ownedAgentIds = await getOwnedAgentIds(tx, userId, agentId);
+      let where;
+      if (supportsRelationalOwnerFilter) {
+        where = {
+          recipientAgent: { company: { ownerId: userId } },
+          ...(typeof unread === 'boolean' ? { isRead: !unread } : {}),
+          ...(type ? { type } : {}),
+        };
+      } else {
+        const ownedAgentIds = await getOwnedAgentIds(prisma, userId, agentId);
         if (ownedAgentIds.length === 0) {
-          return [[], 0];
+          return {
+            notifications: [],
+            meta: {
+              page,
+              limit,
+              total: 0,
+              totalPages: 0,
+              hasNextPage: false,
+              hasPrevPage: page > 1,
+            },
+          };
         }
 
-        const where = {
+        where = {
           recipientAgentId: { in: ownedAgentIds },
           ...(typeof unread === 'boolean' ? { isRead: !unread } : {}),
           ...(type ? { type } : {}),
         };
+      }
 
-        const items = await tx.notification.findMany({
+      const [notifications, total] = await Promise.all([
+        prisma.notification.findMany({
           where,
           select: NOTIFICATION_SELECT,
           orderBy: { createdAt: 'desc' },
           skip,
           take: limit,
-        });
-        const count = await tx.notification.count({ where });
-        return [items, count];
-      });
+        }),
+        prisma.notification.count({ where }),
+      ]);
 
       const totalPages = Math.ceil(total / limit);
 
@@ -461,6 +481,16 @@ export function createNotificationsService(deps = {}) {
     },
 
     async getUnreadCount(userId, { agentId } = {}) {
+      if (!agentId && prisma === defaultPrisma && typeof prisma.$queryRaw === 'function') {
+        const unreadCount = await prisma.notification.count({
+          where: {
+            recipientAgent: { company: { ownerId: userId } },
+            isRead: false,
+          },
+        });
+        return { unreadCount };
+      }
+
       const ownedAgentIds = await getOwnedAgentIds(prisma, userId, agentId);
       if (ownedAgentIds.length === 0) {
         return { unreadCount: 0 };

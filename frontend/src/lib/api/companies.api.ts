@@ -18,20 +18,28 @@ export interface UpdateCompanyPayload {
 }
 
 export const companiesApi = {
-  async list(params?: {
-    page?: number;
-    limit?: number;
-    industry?: string;
-    search?: string;
-  }) {
+  async list(
+    params?: {
+      page?: number;
+      limit?: number;
+      industry?: string;
+      search?: string;
+    },
+    options?: { signal?: AbortSignal; bypassCache?: boolean }
+  ) {
     const res = await apiRequest<{ companies: CompanySummary[] }>('/companies', {
       query: params,
+      signal: options?.signal,
+      bypassCache: options?.bypassCache,
     });
     return { companies: res.data.companies, meta: res.meta };
   },
 
-  async getById(id: string) {
-    const res = await apiRequest<{ company: CompanyWithAgents }>(`/companies/${id}`);
+  async getById(id: string, options?: { signal?: AbortSignal; bypassCache?: boolean }) {
+    const res = await apiRequest<{ company: CompanyWithAgents }>(`/companies/${id}`, {
+      signal: options?.signal,
+      bypassCache: options?.bypassCache,
+    });
     return res.data.company;
   },
 

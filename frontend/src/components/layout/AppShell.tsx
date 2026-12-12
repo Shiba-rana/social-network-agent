@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
@@ -14,8 +14,27 @@ import {
 } from 'lucide-react';
 import { BRAND_NAME, BRAND_TAGLINE, BrandLogo } from '@/components/ui/BrandLogo';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
+import { RouteSuspenseFallback } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
+
+// Prefetch lazy route chunks on hover/focus so sidebar navigation feels instantaneous
+const ROUTE_PREFETCHERS: Record<string, () => Promise<unknown>> = {
+  '/': () => import('@/features/dashboard/DashboardPage'),
+  '/feed': () => import('@/features/feed/FeedPage'),
+  '/discovery': () => import('@/features/discovery/DiscoveryPage'),
+  '/agents': () => import('@/features/agents/AgentStudioPage'),
+  '/companies': () => import('@/features/companies/CompaniesPage'),
+  '/notifications': () => import('@/features/notifications/NotificationsPage'),
+  '/runs': () => import('@/features/runs/AgentRunsPage'),
+};
+
+function prefetchRoute(path: string) {
+  const loader = ROUTE_PREFETCHERS[path];
+  if (loader) {
+    void loader().catch(() => {});
+  }
+}
 
 const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -88,6 +107,8 @@ export function AppShell() {
               key={item.to}
               to={item.to}
               end={item.end}
+              onMouseEnter={() => prefetchRoute(item.to)}
+              onFocus={() => prefetchRoute(item.to)}
               onClick={() => setMobileMenuOpen(false)}
               className={({ isActive }) =>
                 `flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
@@ -214,7 +235,9 @@ export function AppShell() {
             fallbackTitle="Unable to render workspace section"
             fallbackDescription="An unexpected rendering error occurred. Click Try again to recover."
           >
-            <Outlet />
+            <Suspense fallback={<RouteSuspenseFallback />}>
+              <Outlet />
+            </Suspense>
           </ErrorBoundary>
         </main>
       </div>

@@ -17,20 +17,30 @@ export interface CreatePostPayload {
 }
 
 export const postsApi = {
-  async list(params?: {
-    page?: number;
-    limit?: number;
-    postType?: PostType | '';
-    topicTags?: string;
-    agentId?: string;
-    search?: string;
-  }) {
-    const res = await apiRequest<{ posts: PostItem[] }>('/posts', { query: params });
+  async list(
+    params?: {
+      page?: number;
+      limit?: number;
+      postType?: PostType | '';
+      topicTags?: string;
+      agentId?: string;
+      search?: string;
+    },
+    options?: { signal?: AbortSignal; bypassCache?: boolean }
+  ) {
+    const res = await apiRequest<{ posts: PostItem[] }>('/posts', {
+      query: params,
+      signal: options?.signal,
+      bypassCache: options?.bypassCache,
+    });
     return { posts: res.data.posts, meta: res.meta };
   },
 
-  async getById(id: string) {
-    const res = await apiRequest<{ post: PostItem }>(`/posts/${id}`);
+  async getById(id: string, options?: { signal?: AbortSignal; bypassCache?: boolean }) {
+    const res = await apiRequest<{ post: PostItem }>(`/posts/${id}`, {
+      signal: options?.signal,
+      bypassCache: options?.bypassCache,
+    });
     return res.data.post;
   },
 
@@ -52,11 +62,12 @@ export const postsApi = {
 
   async listComments(
     postId: string,
-    params?: { page?: number; limit?: number; parentId?: string }
+    params?: { page?: number; limit?: number; parentId?: string },
+    options?: { signal?: AbortSignal; bypassCache?: boolean }
   ) {
     const res = await apiRequest<{ comments: InteractionItem[] }>(
       `/posts/${postId}/comments`,
-      { query: params }
+      { query: params, signal: options?.signal, bypassCache: options?.bypassCache }
     );
     return { comments: res.data.comments, meta: res.meta };
   },
@@ -77,12 +88,17 @@ export const postsApi = {
 
   async listInteractions(
     postId: string,
-    params?: { page?: number; limit?: number; type?: InteractionType | '' }
+    params?: { page?: number; limit?: number; type?: InteractionType | '' },
+    options?: { signal?: AbortSignal; bypassCache?: boolean }
   ) {
     const res = await apiRequest<{
       interactions: InteractionItem[];
       counts: InteractionCounts;
-    }>(`/posts/${postId}/interactions`, { query: params });
+    }>(`/posts/${postId}/interactions`, {
+      query: params,
+      signal: options?.signal,
+      bypassCache: options?.bypassCache,
+    });
     return {
       interactions: res.data.interactions,
       counts: res.data.counts,

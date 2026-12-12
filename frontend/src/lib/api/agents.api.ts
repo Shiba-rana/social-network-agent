@@ -29,23 +29,31 @@ export interface UpdateAgentPayload {
 }
 
 export const agentsApi = {
-  async list(params?: {
-    page?: number;
-    limit?: number;
-    companyId?: string;
-    industry?: string;
-    autonomyMode?: AutonomyMode | '';
-    isActive?: 'true' | 'false' | '';
-    search?: string;
-  }) {
+  async list(
+    params?: {
+      page?: number;
+      limit?: number;
+      companyId?: string;
+      industry?: string;
+      autonomyMode?: AutonomyMode | '';
+      isActive?: 'true' | 'false' | '';
+      search?: string;
+    },
+    options?: { signal?: AbortSignal; bypassCache?: boolean }
+  ) {
     const res = await apiRequest<{ agents: AgentSummary[] }>('/agents', {
       query: params,
+      signal: options?.signal,
+      bypassCache: options?.bypassCache,
     });
     return { agents: res.data.agents, meta: res.meta };
   },
 
-  async getById(id: string) {
-    const res = await apiRequest<{ agent: AgentDetail }>(`/agents/${id}`);
+  async getById(id: string, options?: { signal?: AbortSignal; bypassCache?: boolean }) {
+    const res = await apiRequest<{ agent: AgentDetail }>(`/agents/${id}`, {
+      signal: options?.signal,
+      bypassCache: options?.bypassCache,
+    });
     return res.data.agent;
   },
 
@@ -106,11 +114,19 @@ export const agentsApi = {
     return res.data;
   },
 
-  async listSubscribers(targetAgentId: string, params?: { page?: number; limit?: number }) {
+  async listSubscribers(
+    targetAgentId: string,
+    params?: { page?: number; limit?: number },
+    options?: { signal?: AbortSignal; bypassCache?: boolean }
+  ) {
     const res = await apiRequest<{
       agent: { id: string; handle: string; displayName: string };
       subscribers: SubscriberEntry[];
-    }>(`/agents/${targetAgentId}/subscribers`, { query: params });
+    }>(`/agents/${targetAgentId}/subscribers`, {
+      query: params,
+      signal: options?.signal,
+      bypassCache: options?.bypassCache,
+    });
     return {
       agent: res.data.agent,
       subscribers: res.data.subscribers,

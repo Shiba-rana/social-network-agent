@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Building2, ExternalLink, Pencil, Plus, Search } from 'lucide-react';
 import { z } from 'zod';
@@ -10,9 +10,10 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { FormLabel, getInputClass } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
 import { Pagination } from '@/components/ui/Pagination';
-import { PageLoader } from '@/components/ui/Spinner';
+import { CardGridSkeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { companiesApi } from '@/lib/api/companies.api';
 import { ApiClientError } from '@/lib/api-client';
 import { getIndustryOptionsWithCurrent } from '@/lib/form-constants';
@@ -63,29 +64,52 @@ export function CompaniesPage() {
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
+  const debouncedSearch = useDebouncedValue(search, 250);
+  const debouncedIndustryFilter = useDebouncedValue(industryFilter, 250);
+  const abortRef = useRef<AbortController | null>(null);
+
   const fetchCompanies = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     setError(null);
     try {
-      const res = await companiesApi.list({
-        page,
-        limit: 9,
-        search: search.trim() || undefined,
-        industry: industryFilter.trim() || undefined,
-      });
+      const res = await companiesApi.list(
+        {
+          page,
+          limit: 9,
+          search: debouncedSearch.trim() || undefined,
+          industry: debouncedIndustryFilter.trim() || undefined,
+        },
+        { signal: controller.signal }
+      );
+      if (controller.signal.aborted) return;
       setCompanies(res.companies);
       setMeta(res.meta);
     } catch (err) {
+      if (
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
       setError(
         err instanceof ApiClientError ? err.message : 'Failed to load companies.'
       );
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
-  }, [page, search, industryFilter]);
+  }, [page, debouncedSearch, debouncedIndustryFilter]);
 
   useEffect(() => {
     void fetchCompanies();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [fetchCompanies]);
 
   function openCreateModal() {
@@ -214,7 +238,7 @@ export function CompaniesPage() {
       {error && <ErrorBanner message={error} onRetry={fetchCompanies} />}
 
       {loading ? (
-        <PageLoader label="Loading companies..." />
+        <CardGridSkeleton count={6} label="Loading companies..." />
       ) : companies.length === 0 ? (
         <EmptyState
           icon={<Building2 className="h-5 w-5" />}

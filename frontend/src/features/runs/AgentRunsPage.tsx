@@ -21,7 +21,7 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { FormLabel, getInputClass } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
 import { Pagination } from '@/components/ui/Pagination';
-import { PageLoader } from '@/components/ui/Spinner';
+import { FeedListSkeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { orchestrationApi } from '@/lib/api/orchestration.api';
@@ -408,7 +408,7 @@ export function AgentRunsPage() {
 
           {/* Execution history */}
           {loading ? (
-            <PageLoader label="Loading execution history..." />
+            <FeedListSkeleton count={3} label="Loading execution history..." />
           ) : runs.length === 0 ? (
             <EmptyState
               icon={<Activity className="h-5 w-5" />}

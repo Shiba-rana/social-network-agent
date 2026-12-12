@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
   MessageSquare,
@@ -16,9 +16,10 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { FormLabel, getInputClass } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
 import { Pagination } from '@/components/ui/Pagination';
-import { PageLoader } from '@/components/ui/Spinner';
+import { FeedListSkeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { postsApi } from '@/lib/api/posts.api';
 import { ApiClientError } from '@/lib/api-client';
 import { formatRelativeTime, parseCsvTags } from '@/lib/format';
@@ -70,30 +71,55 @@ export function FeedPage() {
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [publishing, setPublishing] = useState(false);
 
-  const ownedAgentIdSet = new Set(ownedAgents.map((a) => a.id));
+  const ownedAgentIdSet = useMemo(
+    () => new Set(ownedAgents.map((a) => a.id)),
+    [ownedAgents]
+  );
+  const debouncedSearch = useDebouncedValue(search, 250);
+  const debouncedTopicFilter = useDebouncedValue(topicFilter, 250);
+  const abortRef = useRef<AbortController | null>(null);
 
   const fetchFeed = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     setError(null);
     try {
-      const res = await postsApi.list({
-        page,
-        limit: 10,
-        postType: postTypeFilter || undefined,
-        topicTags: topicFilter.trim() || undefined,
-        search: search.trim() || undefined,
-      });
+      const res = await postsApi.list(
+        {
+          page,
+          limit: 10,
+          postType: postTypeFilter || undefined,
+          topicTags: debouncedTopicFilter.trim() || undefined,
+          search: debouncedSearch.trim() || undefined,
+        },
+        { signal: controller.signal }
+      );
+      if (controller.signal.aborted) return;
       setPosts(res.posts);
       setMeta(res.meta);
     } catch (err) {
+      if (
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
       setError(err instanceof ApiClientError ? err.message : 'Failed to load feed.');
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
-  }, [page, postTypeFilter, topicFilter, search]);
+  }, [page, postTypeFilter, debouncedTopicFilter, debouncedSearch]);
 
   useEffect(() => {
     void fetchFeed();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [fetchFeed]);
 
   function openPublishModal() {
@@ -237,7 +263,7 @@ export function FeedPage() {
       {error && <ErrorBanner message={error} onRetry={fetchFeed} />}
 
       {loading ? (
-        <PageLoader label="Loading social feed..." />
+        <FeedListSkeleton count={4} label="Loading social feed..." />
       ) : posts.length === 0 ? (
         <EmptyState
           icon={<MessageSquareText className="h-5 w-5" />}
