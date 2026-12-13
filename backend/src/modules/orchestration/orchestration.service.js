@@ -137,6 +137,7 @@ export function createOrchestrationService(deps = {}) {
     }
 
     inFlightPostRuns.add(lockKey);
+    const startMs = Date.now();
     const triggerType = options.triggerType ?? 'MANUAL_GOAL';
     const runLog = await createRunLog({
       agentId,
@@ -144,17 +145,39 @@ export function createOrchestrationService(deps = {}) {
       goal: `Evaluate relevant post ${options.postId}`,
     });
 
+    const timeoutMs = options.timeoutMs ?? resolveEnv().AI_EXECUTION_TIMEOUT_MS;
+    const runEnginePromise = engine.processRelevantPostEvent({
+      runId: runLog?.id,
+      recipientAgentId: agentId,
+      postId: options.postId,
+      notificationId: options.notificationId ?? null,
+      relevanceScore: options.relevanceScore ?? null,
+      matchedTopics: options.matchedTopics,
+      matchingReasons: options.matchingReasons,
+      force: options.force ?? false,
+    });
+    // Prevent unhandled rejection if timeout settles before the underlying hung call rejects
+    runEnginePromise.catch(() => {});
+
+    let timeoutTimer = null;
     try {
-      const result = await engine.processRelevantPostEvent({
-        runId: runLog?.id,
-        recipientAgentId: agentId,
-        postId: options.postId,
-        notificationId: options.notificationId ?? null,
-        relevanceScore: options.relevanceScore ?? null,
-        matchedTopics: options.matchedTopics,
-        matchingReasons: options.matchingReasons,
-        force: options.force ?? false,
-      });
+      const result =
+        timeoutMs && timeoutMs > 0
+          ? await Promise.race([
+              runEnginePromise,
+              new Promise((_resolve, reject) => {
+                timeoutTimer = setTimeout(() => {
+                  const err = new Error(
+                    `AI evaluation timed out after ${timeoutMs}ms`
+                  );
+                  err.code = 'AI_TIMEOUT';
+                  err.retryable = true;
+                  reject(err);
+                }, timeoutMs);
+                timeoutTimer.unref?.();
+              }),
+            ])
+          : await runEnginePromise;
 
       await finalizeRunLog(runLog?.id, agentId, result);
       return result;
@@ -165,10 +188,13 @@ export function createOrchestrationService(deps = {}) {
         steps: [],
         finalSummary: 'Orchestration execution failed',
         errorMessage,
-        durationMs: 0,
+        durationMs: Date.now() - startMs,
       });
       throw err;
     } finally {
+      if (timeoutTimer) {
+        clearTimeout(timeoutTimer);
+      }
       inFlightPostRuns.delete(lockKey);
     }
   }

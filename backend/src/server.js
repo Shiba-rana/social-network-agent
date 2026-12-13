@@ -69,6 +69,11 @@ async function startServer() {
         logger.info('Conversation lease recovery scheduler stopped');
       }
 
+      if (app.locals.postProcessor) {
+        const drainResult = await app.locals.postProcessor.shutdown({ timeoutMs: 5_000 });
+        logger.info('Background post processor shut down', drainResult);
+      }
+
       await socketServer.close();
       logger.info('Socket.IO server closed cleanly');
 

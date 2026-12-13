@@ -29,6 +29,7 @@ import {
   createAgentPostsRouter,
   createPostsRouter,
 } from './modules/posts/posts.routes.js';
+import { createPostProcessorService } from './modules/posts/post-processor.service.js';
 import { createPostsService } from './modules/posts/posts.service.js';
 import {
   createAgentSubscribeRouter,
@@ -127,17 +128,24 @@ export function createApp(options = {}) {
       ? createEmbeddingSyncService({ prisma: effectivePrisma })
       : null);
 
+  const postProcessor =
+    options.postProcessor ??
+    createPostProcessorService({
+      prisma: effectivePrisma,
+      env,
+      embeddingSyncService,
+      relevanceMatchingService,
+      notificationsService,
+      getOrchestrationService: () => orchestrationService,
+      ...(options.postProcessorOptions ?? {}),
+    });
+
   const postsService = createPostsService({
     prisma: options.prisma,
     notificationsService,
     relevanceMatchingService,
     embeddingSyncService,
-    onRelevantPostNotifications: async (payload) => {
-      if (orchestrationService) {
-        return orchestrationService.handleRelevantPostNotifications(payload);
-      }
-      return undefined;
-    },
+    postProcessor,
   });
 
   orchestrationService =
@@ -181,10 +189,11 @@ export function createApp(options = {}) {
       },
     });
 
-  // Expose single shared instances for server lifecycle hooks (lease recovery & Socket.IO)
+  // Expose single shared instances for server lifecycle hooks (lease recovery, post worker & Socket.IO)
   app.locals.realtimeEmitter = realtimeEmitter;
   app.locals.conversationsService = conversationsService;
   app.locals.conversationManager = conversationManager;
+  app.locals.postProcessor = postProcessor;
   // Versioned API routes
   app.use(
     '/api/v1/health',

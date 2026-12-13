@@ -895,11 +895,13 @@ export function createRelevanceMatchingService(deps = {}) {
       return {
         matchedCount: topMatches.length,
         notifiedCount: 0,
+        notificationsMs: 0,
         matches: topMatches,
         notifications: [],
       };
     }
 
+    const notifStart = Date.now();
     const createdNotifications = await notificationsService.notifyRelevantPostBatch(
       {
         postId: post.id,
@@ -914,10 +916,12 @@ export function createRelevanceMatchingService(deps = {}) {
       },
       tx
     );
+    const notificationsMs = Date.now() - notifStart;
 
     return {
       matchedCount: topMatches.length,
       notifiedCount: createdNotifications.length,
+      notificationsMs,
       matches: topMatches,
       notifications: createdNotifications,
     };

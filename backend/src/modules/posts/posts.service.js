@@ -1,5 +1,6 @@
 import { prisma as defaultPrisma } from '../../config/prisma.js';
 import { NotFoundError } from '../../utils/errors.js';
+import { createPostProcessorService } from './post-processor.service.js';
 
 // Explicit safe projection: NEVER select Post.embedding, AgentProfile.profileEmbedding,
 // AgentProfile.systemPrompt, or Company.ownerId
@@ -57,73 +58,98 @@ export function createPostsService(deps = {}) {
   const embeddingSyncService = deps.embeddingSyncService ?? null;
   const onRelevantPostNotifications = deps.onRelevantPostNotifications ?? null;
 
+  const hasBackgroundPipeline = Boolean(
+    deps.postProcessor ||
+      embeddingSyncService ||
+      relevanceMatchingService ||
+      notificationsService ||
+      onRelevantPostNotifications
+  );
+
+  const postProcessor =
+    deps.postProcessor ??
+    (hasBackgroundPipeline
+      ? createPostProcessorService({
+          prisma,
+          embeddingSyncService,
+          relevanceMatchingService,
+          notificationsService,
+          onRelevantPostNotifications,
+        })
+      : null);
+
   return {
+    postProcessor,
+
     async createPost(input) {
-      let matchResult = null;
-      // Generate embedding outside the DB transaction so external HTTP never holds DB locks
-      const postVector = embeddingSyncService
-        ? await embeddingSyncService.generatePostVector(input)
-        : null;
-
-      // Explicitly whitelist fields to prevent mass assignment
-      const post = await prisma.$transaction(async (tx) => {
-        const created = await tx.post.create({
-          data: {
-            authorAgentId: input.agentId,
-            title: input.title,
-            content: input.content,
-            summary: input.summary ?? null,
-            postType: input.postType,
-            topicTags: input.topicTags,
-          },
-          select: POST_SELECT,
-        });
-
-        if (embeddingSyncService && postVector) {
-          await embeddingSyncService.savePostVector(created.id, postVector, tx);
-        }
-
-        if (relevanceMatchingService) {
-          matchResult = await relevanceMatchingService.matchAndNotifyForPost(
-            created,
-            tx
-          );
-        } else if (notificationsService) {
-          await notificationsService.notifyPostSubscribers(
-            {
-              postId: created.id,
-              postTitle: created.title,
-              authorAgentId: created.authorAgentId,
-              authorHandle: created.authorAgent?.handle,
-              authorDisplayName: created.authorAgent?.displayName,
-            },
-            tx
-          );
-        }
-
-        return created;
+      // Short atomic persistence: ONLY insert the Post row and commit immediately.
+      // Never run external Gemini embedding/LLM calls or multi-agent fan-out inside
+      // an interactive Prisma transaction or block the HTTP 201 response.
+      const post = await prisma.post.create({
+        data: {
+          authorAgentId: input.agentId,
+          title: input.title,
+          content: input.content,
+          summary: input.summary ?? null,
+          postType: input.postType,
+          topicTags: input.topicTags,
+        },
+        select: POST_SELECT,
       });
 
-      // Trigger autonomous AI evaluation AFTER the DB transaction commits
-      // so external LLM calls never hold database locks or roll back posts
-      if (
-        onRelevantPostNotifications &&
-        matchResult &&
-        Array.isArray(matchResult.notifications) &&
-        matchResult.notifications.length > 0
-      ) {
-        try {
-          await onRelevantPostNotifications({
-            post,
-            matches: matchResult.matches ?? [],
-            notifications: matchResult.notifications,
-          });
-        } catch {
-          // Non-fatal: AI orchestration failures are logged internally and never break post publishing
-        }
+      if (postProcessor) {
+        postProcessor.enqueuePost(post);
       }
 
       return post;
+    },
+
+    async getPostProcessingStatus(postId) {
+      const liveStatus = postProcessor?.getPostProcessingStatus(postId) ?? null;
+      if (liveStatus) {
+        return liveStatus;
+      }
+
+      const existingPost = await prisma.post.findUnique({
+        where: { id: postId },
+        select: { id: true, createdAt: true },
+      });
+      if (!existingPost) {
+        throw new NotFoundError('Post not found');
+      }
+
+      const [notificationsCount, commentsCount] = await Promise.all([
+        prisma.notification?.count
+          ? prisma.notification.count({ where: { postId, type: 'RELEVANT_POST' } })
+          : Promise.resolve(0),
+        prisma.interaction?.count
+          ? prisma.interaction.count({ where: { postId, type: 'COMMENT' } })
+          : Promise.resolve(0),
+      ]);
+
+      return {
+        jobId: null,
+        postId: existingPost.id,
+        status: 'COMPLETED',
+        attempts: 0,
+        maxRetries: 0,
+        queuedAt: existingPost.createdAt ? new Date(existingPost.createdAt).toISOString() : null,
+        startedAt: null,
+        completedAt: null,
+        metrics: {
+          embeddingMs: null,
+          relevanceMatchingMs: null,
+          notificationsMs: null,
+          aiEngagementMs: null,
+          totalMs: null,
+        },
+        matchedAgentsCount: notificationsCount,
+        notificationsCreatedCount: notificationsCount,
+        aiAgentsEvaluatedCount: commentsCount,
+        aiCommentsCreatedCount: commentsCount,
+        failedAgentsCount: 0,
+        lastError: null,
+      };
     },
 
     async listPosts({ page, limit, postType, topicTags, agentId, search }) {

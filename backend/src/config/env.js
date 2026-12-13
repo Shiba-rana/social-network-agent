@@ -60,6 +60,15 @@ export const envSchema = z
     AI_EXECUTION_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(25_000),
     AGENT_MAX_STEPS: z.coerce.number().int().min(1).max(20).default(8),
     AGENT_COOLDOWN_SECONDS: z.coerce.number().int().min(0).max(3600).default(30),
+    POST_PROCESSOR_MAX_CONCURRENCY: z.coerce.number().int().min(1).max(10).default(2),
+    POST_PROCESSOR_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+    POST_PROCESSOR_RETRY_DELAY_MS: z.coerce.number().int().min(0).max(10_000).default(500),
+    POST_PROCESSOR_EMBEDDING_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .min(500)
+      .max(30_000)
+      .default(8_000),
   })
   .superRefine((data, ctx) => {
     if (data.JWT_SECRET === data.JWT_REFRESH_SECRET) {

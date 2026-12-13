@@ -8,7 +8,17 @@ export function createPostsController({ postsService }) {
   return {
     async create(req, res) {
       const post = await postsService.createPost(req.validated.body);
-      return sendSuccess(res, { post }, 201);
+      const processing = postsService.postProcessor?.getPostProcessingStatus(post.id) ?? null;
+      return sendSuccess(
+        res,
+        processing ? { post, processing } : { post },
+        201
+      );
+    },
+
+    async getProcessingStatus(req, res) {
+      const processing = await postsService.getPostProcessingStatus(req.validated.params.id);
+      return sendSuccess(res, { processing });
     },
 
     async list(req, res) {

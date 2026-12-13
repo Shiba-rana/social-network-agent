@@ -56,6 +56,13 @@ export function createPostsRouter(options = {}) {
     controller.create
   );
 
+  router.get(
+    '/:id/processing-status',
+    validate({ params: postIdParamsSchema }),
+    authorizePostOwner,
+    controller.getProcessingStatus
+  );
+
   router.get('/:id', validate({ params: postIdParamsSchema }), controller.getById);
 
   router.delete(

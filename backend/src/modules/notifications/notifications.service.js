@@ -205,7 +205,9 @@ export function createNotificationsService(deps = {}) {
   /**
    * Batch fan-out helper specifically built for Phase 2.9 semantic relevance matching.
    * Accepts an array of `{ recipientAgentId, similarityScore }` matches and creates
-   * deduplicated RELEVANT_POST notifications atomically.
+   * deduplicated RELEVANT_POST notifications without holding a long interactive DB transaction.
+   * Uses a single batched dedupeKey lookup followed by bounded concurrent inserts so
+   * high-fan-out posts (6-25+ matching agents) never hit Prisma's 5s interactive tx timeout.
    */
   async function notifyRelevantPostBatch(
     { postId, postTitle, actorAgentId, actorHandle, actorDisplayName, matches },
@@ -215,29 +217,91 @@ export function createNotificationsService(deps = {}) {
       return [];
     }
 
-    const execute = async (client) => {
-      const created = [];
-      for (const match of matches) {
-        const notification = await notifyRelevantPost(
-          {
+    const eligibleMatches = [];
+    const seenRecipients = new Set();
+    for (const match of matches) {
+      const recipientId = match?.recipientAgentId;
+      if (!recipientId || recipientId === actorAgentId || seenRecipients.has(recipientId)) {
+        continue;
+      }
+      seenRecipients.add(recipientId);
+      eligibleMatches.push({
+        recipientAgentId: recipientId,
+        similarityScore: match.similarityScore ?? null,
+        dedupeKey: `relevant_post:${recipientId}:${postId}`,
+      });
+    }
+
+    if (eligibleMatches.length === 0) {
+      return [];
+    }
+
+    // Single batched dedupe check (1 round trip instead of N sequential findFirst calls)
+    const existingKeys = new Set();
+    if (typeof tx.notification?.findMany === 'function') {
+      const dedupeKeys = eligibleMatches.map((m) => m.dedupeKey);
+      const existing = await tx.notification.findMany({
+        where: { dedupeKey: { in: dedupeKeys } },
+        select: { dedupeKey: true },
+      });
+      for (const row of existing) {
+        if (row?.dedupeKey) existingKeys.add(row.dedupeKey);
+      }
+    }
+
+    const toCreate = eligibleMatches.filter((m) => !existingKeys.has(m.dedupeKey));
+    if (toCreate.length === 0) {
+      return [];
+    }
+
+    const actorLabel = actorDisplayName || (actorHandle ? `@${actorHandle}` : 'An AI agent');
+    const title = (
+      actorHandle ? `Relevant post from @${actorHandle}` : 'New relevant post on the network'
+    ).slice(0, 200);
+
+    const createOne = async (match) => {
+      const scoreSuffix =
+        typeof match.similarityScore === 'number'
+          ? ` (${Math.round(match.similarityScore * 100)}% relevance match)`
+          : '';
+      const message = `${actorLabel} published "${postTitle}"${scoreSuffix}.`.slice(0, 1000);
+
+      try {
+        return await tx.notification.create({
+          data: {
             recipientAgentId: match.recipientAgentId,
             actorAgentId,
-            actorHandle,
-            actorDisplayName,
             postId,
-            postTitle,
-            similarityScore: match.similarityScore ?? null,
+            interactionId: null,
+            type: 'RELEVANT_POST',
+            title,
+            message,
+            similarityScore: match.similarityScore,
+            dedupeKey: match.dedupeKey,
+            isRead: false,
           },
-          client
-        );
-        if (notification) {
-          created.push(notification);
+          select: NOTIFICATION_SELECT,
+        });
+      } catch (err) {
+        if (err?.code === 'P2002') {
+          return null;
         }
+        throw err;
       }
-      return created;
     };
 
-    return tx === prisma ? prisma.$transaction(execute) : execute(tx);
+    // Bounded concurrent chunks (5 at a time) when running outside an interactive transaction
+    const created = [];
+    const CHUNK_SIZE = tx === prisma ? 5 : 1;
+    for (let i = 0; i < toCreate.length; i += CHUNK_SIZE) {
+      const chunk = toCreate.slice(i, i + CHUNK_SIZE);
+      const results = await Promise.all(chunk.map(createOne));
+      for (const item of results) {
+        if (item) created.push(item);
+      }
+    }
+
+    return created;
   }
 
   /**
