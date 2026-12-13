@@ -2,12 +2,39 @@ import { ZodError } from 'zod';
 import { logger } from '../config/logger.js';
 import { AppError } from '../utils/errors.js';
 
+function formatExpectedConstraint(issue) {
+  if (!issue || typeof issue !== 'object') return undefined;
+  if (issue.code === 'too_big' && typeof issue.maximum === 'number') {
+    const unit = issue.origin === 'array' ? 'items' : 'characters';
+    return `At most ${issue.maximum} ${unit}`;
+  }
+  if (issue.code === 'too_small' && typeof issue.minimum === 'number') {
+    const unit = issue.origin === 'array' ? 'items' : 'characters';
+    return `At least ${issue.minimum} ${unit}`;
+  }
+  if (issue.code === 'invalid_value' && Array.isArray(issue.values)) {
+    return `One of: ${issue.values.join(', ')}`;
+  }
+  if (issue.code === 'invalid_type' && issue.expected) {
+    return `Expected ${issue.expected}`;
+  }
+  return undefined;
+}
+
 export function errorMiddleware(err, req, res, _next) {
   if (err instanceof ZodError) {
-    const details = err.issues.map((issue) => ({
-      path: issue.path.join('.'),
-      message: issue.message,
-    }));
+    const details = err.issues.map((issue) => {
+      const pathStr = issue.path.join('.');
+      const field = issue.path.length > 0 ? String(issue.path[0]) : 'body';
+      const expected = formatExpectedConstraint(issue);
+      return {
+        path: pathStr,
+        field,
+        issue: issue.code,
+        message: issue.message,
+        ...(expected ? { expected } : {}),
+      };
+    });
 
     return res.status(400).json({
       success: false,

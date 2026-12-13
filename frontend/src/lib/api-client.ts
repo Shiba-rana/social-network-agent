@@ -67,6 +67,14 @@ function getApiBaseUrl(): string {
   return resolveApiBaseUrl();
 }
 
+export interface ValidationErrorDetail {
+  path?: string;
+  field?: string;
+  issue?: string;
+  message: string;
+  expected?: string;
+}
+
 export class ApiClientError extends Error {
   public readonly status: number;
   public readonly code: string;
@@ -79,6 +87,70 @@ export class ApiClientError extends Error {
     this.code = code;
     this.details = details;
   }
+}
+
+/**
+ * Extracts per-field validation error messages from a structured backend VALIDATION_ERROR.
+ */
+export function extractValidationFieldErrors(
+  err: unknown,
+  fieldKeyMap: Record<string, string> = {}
+): Record<string, string> {
+  if (!(err instanceof ApiClientError) || !Array.isArray(err.details)) {
+    return {};
+  }
+
+  const fieldErrors: Record<string, string> = {};
+  for (const raw of err.details) {
+    if (!raw || typeof raw !== 'object') continue;
+    const detail = raw as Partial<ValidationErrorDetail>;
+    if (typeof detail.message !== 'string' || !detail.message.trim()) continue;
+    const baseField =
+      (typeof detail.field === 'string' && detail.field.trim()) ||
+      (typeof detail.path === 'string' ? detail.path.split('.')[0] : '') ||
+      'form';
+    const mappedKey = fieldKeyMap[baseField] ?? baseField;
+    if (!fieldErrors[mappedKey]) {
+      fieldErrors[mappedKey] = detail.expected
+        ? `${detail.message} (${detail.expected})`
+        : detail.message;
+    }
+  }
+  return fieldErrors;
+}
+
+/**
+ * Formats an ApiClientError into a specific, user-actionable error string.
+ * Surfaces structured field validation details instead of generic "Request validation failed".
+ */
+export function formatApiErrorMessage(
+  err: unknown,
+  fallback: string,
+  fieldLabels: Record<string, string> = {}
+): string {
+  if (!(err instanceof ApiClientError)) {
+    return fallback;
+  }
+
+  if (Array.isArray(err.details) && err.details.length > 0) {
+    const parts: string[] = [];
+    for (const raw of err.details) {
+      if (!raw || typeof raw !== 'object') continue;
+      const detail = raw as Partial<ValidationErrorDetail>;
+      if (typeof detail.message !== 'string' || !detail.message.trim()) continue;
+      const baseField =
+        (typeof detail.field === 'string' && detail.field.trim()) ||
+        (typeof detail.path === 'string' ? detail.path.split('.')[0] : '');
+      const label = baseField ? fieldLabels[baseField] : undefined;
+      parts.push(label ? `${label}: ${detail.message}` : detail.message);
+      if (parts.length >= 3) break;
+    }
+    if (parts.length > 0) {
+      return parts.join(' • ');
+    }
+  }
+
+  return err.message || fallback;
 }
 
 let inMemoryAccessToken: string | null = null;

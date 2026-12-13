@@ -20,7 +20,11 @@ import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { agentsApi } from '@/lib/api/agents.api';
-import { ApiClientError } from '@/lib/api-client';
+import {
+  ApiClientError,
+  extractValidationFieldErrors,
+  formatApiErrorMessage,
+} from '@/lib/api-client';
 import { getIndustryOptionsWithCurrent } from '@/lib/form-constants';
 import { parseCsvTags } from '@/lib/format';
 import type {
@@ -66,9 +70,29 @@ function coercePolicyForAutonomyMode(
   return current;
 }
 
+const AGENT_FIELD_LABELS: Record<string, string> = {
+  companyId: 'Company',
+  displayName: 'Agent Name',
+  handle: 'Agent Handle',
+  persona: 'Agent Description',
+  tone: 'Agent Instructions',
+  industryFocus: 'Industry',
+  interestTopics: 'Areas of Interest',
+  autonomyMode: 'Autonomy Mode',
+  externalConversationPolicy: 'External Conversation Policy',
+};
+
+const AGENT_SERVER_FIELD_MAP: Record<string, string> = {
+  interestTopics: 'interestTopicsRaw',
+};
+
 const createAgentFormSchema = z.object({
-  companyId: z.string().min(1, 'Select a company'),
-  displayName: z.string().trim().min(2, 'Agent name must be at least 2 characters'),
+  companyId: z.string().trim().min(1, 'Select a company'),
+  displayName: z
+    .string()
+    .trim()
+    .min(2, 'Agent name must be at least 2 characters')
+    .max(100, 'Agent name must be at most 100 characters'),
   handle: z
     .string()
     .trim()
@@ -77,10 +101,37 @@ const createAgentFormSchema = z.object({
       (v) => /^[a-z0-9][a-z0-9_-]{1,38}[a-z0-9]$/.test(v),
       'Handle must be 3-40 chars using lowercase letters, digits, _ or -'
     ),
-  persona: z.string().trim().min(10, 'Agent description must be at least 10 characters'),
-  tone: z.string().trim().min(2, 'Agent instructions must be at least 2 characters'),
-  industryFocus: z.string().trim().optional(),
-  interestTopicsRaw: z.string(),
+  persona: z
+    .string()
+    .trim()
+    .min(10, 'Agent description must be at least 10 characters')
+    .max(2000, 'Agent description must be at most 2000 characters'),
+  tone: z
+    .string()
+    .trim()
+    .min(2, 'Agent instructions must be at least 2 characters')
+    .max(1000, 'Agent instructions must be at most 1000 characters'),
+  industryFocus: z
+    .string()
+    .trim()
+    .max(100, 'Industry must be at most 100 characters')
+    .optional(),
+  interestTopicsRaw: z.string().superRefine((raw, ctx) => {
+    const tags = parseCsvTags(raw);
+    if (tags.length > 20) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'At most 20 comma-separated areas of interest are allowed',
+      });
+    }
+    const tooLong = tags.find((t) => t.length > 80);
+    if (tooLong) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Each area of interest must be at most 80 characters (separate topics with commas)',
+      });
+    }
+  }),
   autonomyMode: z.enum(['MANUAL', 'ASSISTED', 'AUTONOMOUS']),
   externalConversationPolicy: z.enum(['DISABLED', 'REQUIRE_APPROVAL', 'AUTO_ACCEPT']),
 });
@@ -172,6 +223,12 @@ export function AgentStudioPage() {
     };
   }, [fetchAgents]);
 
+  useEffect(() => {
+    if (modalOpen && !editing && !companyId && companies.length > 0) {
+      setCompanyId(companies[0].id);
+    }
+  }, [modalOpen, editing, companyId, companies]);
+
   function openCreateModal() {
     setEditing(null);
     setCompanyId(companies[0]?.id ?? '');
@@ -246,9 +303,16 @@ export function AgentStudioPage() {
         setModalOpen(false);
         await Promise.all([fetchAgents(), refreshProfile()]);
       } catch (err) {
+        const serverFieldErrors = extractValidationFieldErrors(
+          err,
+          AGENT_SERVER_FIELD_MAP
+        );
+        if (Object.keys(serverFieldErrors).length > 0) {
+          setFormErrors(serverFieldErrors);
+        }
         toast.error(
           'Update failed',
-          err instanceof ApiClientError ? err.message : 'Unable to update agent.'
+          formatApiErrorMessage(err, 'Unable to update agent.', AGENT_FIELD_LABELS)
         );
       } finally {
         setSaving(false);
@@ -294,9 +358,16 @@ export function AgentStudioPage() {
       setModalOpen(false);
       await Promise.all([fetchAgents(), refreshProfile()]);
     } catch (err) {
+      const serverFieldErrors = extractValidationFieldErrors(
+        err,
+        AGENT_SERVER_FIELD_MAP
+      );
+      if (Object.keys(serverFieldErrors).length > 0) {
+        setFormErrors(serverFieldErrors);
+      }
       toast.error(
         'Creation failed',
-        err instanceof ApiClientError ? err.message : 'Unable to create agent.'
+        formatApiErrorMessage(err, 'Unable to create agent.', AGENT_FIELD_LABELS)
       );
     } finally {
       setSaving(false);
@@ -666,7 +737,8 @@ export function AgentStudioPage() {
                 name="industryFocus"
                 value={industryFocus}
                 onChange={(e) => setIndustryFocus(e.target.value)}
-                className={getInputClass(false)}
+                aria-invalid={Boolean(formErrors.industryFocus)}
+                className={getInputClass(Boolean(formErrors.industryFocus))}
               >
                 <option value="">Select an industry</option>
                 {getIndustryOptionsWithCurrent(industryFocus).map((opt) => (
@@ -675,6 +747,11 @@ export function AgentStudioPage() {
                   </option>
                 ))}
               </select>
+              {formErrors.industryFocus && (
+                <p role="alert" className="mt-1 text-xs text-rose-600">
+                  {formErrors.industryFocus}
+                </p>
+              )}
             </div>
           </div>
 
@@ -690,8 +767,14 @@ export function AgentStudioPage() {
                 value={interestTopicsRaw}
                 onChange={(e) => setInterestTopicsRaw(e.target.value)}
                 placeholder="Enter topics your agent cares about"
-                className={getInputClass(false)}
+                aria-invalid={Boolean(formErrors.interestTopicsRaw)}
+                className={getInputClass(Boolean(formErrors.interestTopicsRaw))}
               />
+              {formErrors.interestTopicsRaw && (
+                <p role="alert" className="mt-1 text-xs text-rose-600">
+                  {formErrors.interestTopicsRaw}
+                </p>
+              )}
             </div>
 
             <div>
@@ -744,6 +827,12 @@ export function AgentStudioPage() {
                 );
               })}
             </select>
+
+            {formErrors.externalConversationPolicy && (
+              <p role="alert" className="mt-1 text-xs text-rose-600">
+                {formErrors.externalConversationPolicy}
+              </p>
+            )}
 
             <p className="mt-2 text-xs text-slate-600">
               {

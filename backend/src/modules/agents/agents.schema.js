@@ -28,8 +28,8 @@ const personaField = z
 const toneField = z
   .string()
   .trim()
-  .min(2, 'Tone must be at least 2 characters')
-  .max(120, 'Tone must be at most 120 characters');
+  .min(2, 'Agent instructions / tone must be at least 2 characters')
+  .max(1000, 'Agent instructions / tone must be at most 1000 characters');
 
 const industryFocusField = z
   .string()
@@ -46,7 +46,7 @@ const interestTopicsField = z
       .string()
       .trim()
       .min(2, 'Each interest topic must be at least 2 characters')
-      .max(50, 'Each interest topic must be at most 50 characters')
+      .max(80, 'Each interest topic must be at most 80 characters')
       .transform((topic) => topic.toLowerCase())
   )
   .max(20, 'At most 20 interest topics are allowed')
