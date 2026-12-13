@@ -1,22 +1,70 @@
 import type { ApiErrorEnvelope, ApiSuccessEnvelope, PaginationMeta } from '@/types/api';
 
-const CONFIGURED_API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim().replace(
-  /\/+$/,
-  ''
-);
+const DEFAULT_PRODUCTION_API_BASE_URL = '/api/v1';
+const VERCEL_PROXY_UPSTREAM_ORIGIN = 'https://social-network-agent.onrender.com';
 
-function getApiBaseUrl(): string {
-  if (CONFIGURED_API_BASE_URL) {
-    return CONFIGURED_API_BASE_URL;
+let apiBaseUrlOverrideForTesting: string | null = null;
+
+export function setApiBaseUrlForTesting(baseUrl: string | null): void {
+  apiBaseUrlOverrideForTesting = baseUrl
+    ? baseUrl.trim().replace(/\/+$/, '')
+    : null;
+}
+
+export interface ResolveApiBaseUrlOptions {
+  configuredApiBaseUrl?: string;
+  isDev?: boolean;
+  isTest?: boolean;
+  isProd?: boolean;
+  hostname?: string;
+}
+
+export function resolveApiBaseUrl(options?: ResolveApiBaseUrlOptions): string {
+  if (!options && apiBaseUrlOverrideForTesting) {
+    return apiBaseUrlOverrideForTesting;
   }
-  if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
+
+  const raw = (
+    options?.configuredApiBaseUrl ??
+    import.meta.env.VITE_API_BASE_URL ??
+    ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
+
+  const isDev = options?.isDev ?? import.meta.env.DEV;
+  const isTest = options?.isTest ?? import.meta.env.MODE === 'test';
+  const isProd = options?.isProd ?? import.meta.env.PROD;
+  const hostname =
+    options?.hostname ??
+    (typeof window !== 'undefined' ? window.location.hostname : '');
+
+  // On Vercel production deployments, enforce the same-origin /api/v1 proxy even
+  // if a legacy cross-origin Render URL is still set in Vercel environment variables,
+  // preventing third-party cookie blocking on refresh-token requests.
+  if (
+    isProd &&
+    !isDev &&
+    !isTest &&
+    hostname.endsWith('.vercel.app') &&
+    raw.startsWith(VERCEL_PROXY_UPSTREAM_ORIGIN)
+  ) {
+    return DEFAULT_PRODUCTION_API_BASE_URL;
+  }
+
+  if (raw) {
+    return raw;
+  }
+
+  if (isDev || isTest) {
     return 'http://localhost:4000/api/v1';
   }
-  throw new ApiClientError(
-    'VITE_API_BASE_URL is not configured for this production deployment.',
-    0,
-    'CONFIGURATION_ERROR'
-  );
+
+  return DEFAULT_PRODUCTION_API_BASE_URL;
+}
+
+function getApiBaseUrl(): string {
+  return resolveApiBaseUrl();
 }
 
 export class ApiClientError extends Error {
@@ -154,12 +202,20 @@ export interface ApiResult<T> {
   meta?: PaginationMeta;
 }
 
-function buildUrl(
+export function buildApiUrl(
   path: string,
-  query?: Record<string, string | number | boolean | undefined | null>
+  query?: Record<string, string | number | boolean | undefined | null>,
+  baseUrlOverride?: string
 ): string {
+  const baseUrl = (baseUrlOverride ?? getApiBaseUrl()).trim().replace(/\/+$/, '');
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  const url = new URL(`${getApiBaseUrl()}${normalizedPath}`);
+  const combined = `${baseUrl}${normalizedPath}`;
+  const isAbsolute = /^https?:\/\//i.test(combined);
+  const originBase =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'http://localhost';
+  const url = isAbsolute ? new URL(combined) : new URL(combined, originBase);
 
   if (query) {
     const entries = Object.entries(query).sort(([a], [b]) => a.localeCompare(b));
@@ -170,7 +226,14 @@ function buildUrl(
     }
   }
 
-  return url.toString();
+  return isAbsolute ? url.toString() : `${url.pathname}${url.search}`;
+}
+
+function buildUrl(
+  path: string,
+  query?: Record<string, string | number | boolean | undefined | null>
+): string {
+  return buildApiUrl(path, query);
 }
 
 export async function apiRequest<T>(

@@ -199,19 +199,40 @@ export type SocketConnectionState =
   | 'error';
 
 /**
- * Resolves the Socket.IO server origin from VITE_API_BASE_URL (stripping /api/v1).
+ * Resolves the direct Socket.IO server origin.
+ * Priority:
+ * 1. Explicit configuredSocketUrl argument
+ * 2. Explicit absolute configuredApiBaseUrl argument (strips /api/vN)
+ * 3. VITE_SOCKET_URL environment variable (used in production when REST uses same-origin /api/v1 proxy)
+ * 4. Absolute VITE_API_BASE_URL environment variable (strips /api/vN)
+ * 5. Local development / test fallback (http://localhost:4000)
  */
-export function resolveSocketBaseUrl(configuredApiBaseUrl?: string): string {
-  const raw = (
-    configuredApiBaseUrl ??
-    import.meta.env.VITE_API_BASE_URL ??
-    ''
-  )
+export function resolveSocketBaseUrl(
+  configuredApiBaseUrl?: string,
+  configuredSocketUrl?: string
+): string {
+  const explicitSocket = (configuredSocketUrl ?? '').trim().replace(/\/+$/, '');
+  if (/^https?:\/\//i.test(explicitSocket)) {
+    return explicitSocket;
+  }
+
+  const explicitApi = (configuredApiBaseUrl ?? '').trim().replace(/\/+$/, '');
+  if (/^https?:\/\//i.test(explicitApi)) {
+    return explicitApi.replace(/\/api\/v\d+$/i, '');
+  }
+
+  const envSocket = (import.meta.env.VITE_SOCKET_URL ?? '')
     .trim()
     .replace(/\/+$/, '');
+  if (/^https?:\/\//i.test(envSocket)) {
+    return envSocket;
+  }
 
-  if (raw) {
-    return raw.replace(/\/api\/v\d+$/i, '');
+  const envApi = (import.meta.env.VITE_API_BASE_URL ?? '')
+    .trim()
+    .replace(/\/+$/, '');
+  if (/^https?:\/\//i.test(envApi)) {
+    return envApi.replace(/\/api\/v\d+$/i, '');
   }
 
   if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
@@ -219,7 +240,7 @@ export function resolveSocketBaseUrl(configuredApiBaseUrl?: string): string {
   }
 
   throw new Error(
-    'VITE_API_BASE_URL is not configured for Socket.IO connections.'
+    'VITE_SOCKET_URL is not configured for Socket.IO connections.'
   );
 }
 
